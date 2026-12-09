@@ -230,6 +230,7 @@ export const GLOBAL_SEARCH_PAGES: GlobalSearchPage[] = [
   { path: '/purchases/invoices', label: 'Purchase Invoices', group: 'purchases', module: 'purchases', permission: 'purchase-invoices', keywords: ['vendor invoice', 'bill'] },
   { path: '/purchases/payments', label: 'Purchase Payments', group: 'purchases', module: 'purchases', permission: 'purchase-payments', keywords: ['vendor payment', 'cash out'] },
   { path: '/purchases/returns', label: 'Purchase Returns', group: 'purchases', module: 'purchases', permission: 'purchase-returns', keywords: ['return to supplier'] },
+  { path: '/purchases/credit-notes', label: 'Purchase Credit Notes', group: 'purchases', module: 'purchases', permission: 'purchase-returns', keywords: ['debit note', 'supplier credit', 'credit payment', 'ap credit'] },
   { path: '/purchases/refunds', label: 'Purchase Refunds', group: 'purchases', module: 'purchases', permission: 'refunds', keywords: ['money back'] },
   { path: '/purchases/currency', label: 'Currency Settings', group: 'purchases', module: 'purchases', permission: 'currency', keywords: ['exchange rate', 'forex', 'display currency', 'conversion'] },
   // ============================ Inventory ============================
@@ -309,7 +310,6 @@ export const GLOBAL_SEARCH_PAGES: GlobalSearchPage[] = [
   // ============================ Settings ============================
   { path: '/settings/invoice-numbers', label: 'Document Numbering', group: 'settings', module: 'settings', keywords: ['invoice numbers', 'prefix', 'series', 'document numbering'] },
   { path: '/settings/company-info', label: 'Company Info', group: 'settings', module: 'settings', keywords: ['company preferences', 'company profile'] },
-  { path: '/settings/stock', label: 'Stock Settings', group: 'settings', module: 'settings', keywords: ['inventory settings', 'negative stock'] },
   { path: '/settings/backup-restore', label: 'Backup & Restore', group: 'settings', module: 'settings', keywords: ['backup', 'restore', 'export data', 'zip'] },
 ];
 

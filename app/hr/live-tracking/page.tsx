@@ -50,11 +50,69 @@ function useLiveTracking(): {
   offices: HROffice[];
   lastPing: Date;
   source: 'live' | 'empty';
+  refreshing: boolean;
+  refresh: () => void;
 } {
   const [employees, setEmployees] = React.useState<Tracked[]>([]);
   const [offices, setOffices] = React.useState<HROffice[]>([]);
   const [lastPing, setLastPing] = React.useState(() => new Date());
   const [source, setSource] = React.useState<'live' | 'empty'>('empty');
+  const [refreshing, setRefreshing] = React.useState(false);
+
+  const loadLive = React.useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const live = await hrDashboardService.liveTracking();
+      const mapped: Tracked[] = live
+        .filter((e: any) => {
+          const statusKey = String(e.status || '').toLowerCase();
+          return Number(e.latitude) && Number(e.longitude) && statusKey !== 'offline';
+        })
+        .map((e: any) => {
+          const statusKey = String(e.status || '').toLowerCase();
+          const inside = e.insideGeofence === true;
+          const gpsSuspect = e.gpsSuspect === true;
+          const distanceMeters =
+            e.distanceMeters == null ? null : Number(e.distanceMeters);
+          return {
+            id: e.employeeId || e.employeeCode || e.employeeName,
+            employee: e.employeeName || 'Employee',
+            office: e.officeName || '—',
+            location: e.locationLabel || (inside ? e.officeName || 'Office' : 'In the field'),
+            since: e.lastPingAt
+              ? new Date(e.lastPingAt).toLocaleTimeString('en-US', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : '—',
+            status:
+              statusKey === 'working' || statusKey === 'inside'
+                ? 'Present'
+                : statusKey === 'field' || statusKey === 'outside'
+                  ? 'CheckedIn'
+                  : e.attendanceStatus || statusKey || 'offline',
+            lat: Number(e.latitude),
+            lng: Number(e.longitude),
+            moving: !inside,
+            distanceMeters: Number.isFinite(distanceMeters as number)
+              ? (distanceMeters as number)
+              : null,
+            gpsSuspect,
+            officeLat: e.officeLatitude != null ? Number(e.officeLatitude) : null,
+            officeLng: e.officeLongitude != null ? Number(e.officeLongitude) : null,
+            officeRadius: e.officeRadius != null ? Number(e.officeRadius) : null,
+          };
+        });
+      setEmployees(mapped);
+      setSource(mapped.length ? 'live' : 'empty');
+      setLastPing(new Date());
+    } catch {
+      setEmployees([]);
+      setSource('empty');
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -65,70 +123,14 @@ function useLiveTracking(): {
       })
       .catch(() => {});
 
-    const loadLive = async () => {
-      try {
-        const live = await hrDashboardService.liveTracking();
-        if (cancelled) return;
-        const mapped: Tracked[] = live
-          .filter((e: any) => {
-            const statusKey = String(e.status || '').toLowerCase();
-            return Number(e.latitude) && Number(e.longitude) && statusKey !== 'offline';
-          })
-          .map((e: any) => {
-            const statusKey = String(e.status || '').toLowerCase();
-            const inside = e.insideGeofence === true;
-            const gpsSuspect = e.gpsSuspect === true;
-            const distanceMeters =
-              e.distanceMeters == null ? null : Number(e.distanceMeters);
-            return {
-              id: e.employeeId || e.employeeCode || e.employeeName,
-              employee: e.employeeName || 'Employee',
-              office: e.officeName || '—',
-              location: e.locationLabel || (inside ? e.officeName || 'Office' : 'In the field'),
-              since: e.lastPingAt
-                ? new Date(e.lastPingAt).toLocaleTimeString('en-US', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })
-                : '—',
-              status:
-                statusKey === 'working' || statusKey === 'inside'
-                  ? 'Present'
-                  : statusKey === 'field' || statusKey === 'outside'
-                    ? 'CheckedIn'
-                    : e.attendanceStatus || statusKey || 'offline',
-              lat: Number(e.latitude),
-              lng: Number(e.longitude),
-              moving: !inside,
-              distanceMeters: Number.isFinite(distanceMeters as number)
-                ? (distanceMeters as number)
-                : null,
-              gpsSuspect,
-              officeLat: e.officeLatitude != null ? Number(e.officeLatitude) : null,
-              officeLng: e.officeLongitude != null ? Number(e.officeLongitude) : null,
-              officeRadius: e.officeRadius != null ? Number(e.officeRadius) : null,
-            };
-          });
-        setEmployees(mapped);
-        setSource(mapped.length ? 'live' : 'empty');
-        setLastPing(new Date());
-      } catch {
-        if (!cancelled) {
-          setEmployees([]);
-          setSource('empty');
-        }
-      }
-    };
-
-    loadLive();
-    const liveTimer = setInterval(loadLive, 15000);
+    // Mount load only — no 15s polling
+    void loadLive();
     return () => {
       cancelled = true;
-      clearInterval(liveTimer);
     };
-  }, []);
+  }, [loadLive]);
 
-  return { employees, offices, lastPing, source };
+  return { employees, offices, lastPing, source, refreshing, refresh: () => void loadLive() };
 }
 
 function formatDistance(meters: number | null) {
@@ -615,7 +617,7 @@ function LiveMap({
 }
 
 export default function LiveTrackingPage() {
-  const { employees, offices, lastPing, source } = useLiveTracking();
+  const { employees, offices, lastPing, source, refreshing, refresh } = useLiveTracking();
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [fitKey, setFitKey] = React.useState(0);
 
@@ -634,20 +636,30 @@ export default function LiveTrackingPage() {
         title="Live Employee Tracking"
         subtitle={
           source === 'live'
-            ? 'Google Map · last-known GPS while the employee app is sharing location (15s refresh)'
+            ? 'Google Map · last-known GPS — refresh manually when needed'
             : 'No live pings yet — employees appear after they turn on location tracking in the mobile app'
         }
         backHref="/hr/dashboard"
         actions={
-          <span className="flex items-center gap-2 bg-white/15 text-white px-3 py-2 rounded-lg text-xs font-bold">
-            <span className="w-2 h-2 bg-[#2ECC71] rounded-full animate-pulse" />
-            {source === 'live' ? 'Live GPS' : 'Waiting'} · last refresh{' '}
-            {lastPing.toLocaleTimeString('en-US', {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            })}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={refresh}
+              disabled={refreshing}
+              className="bg-white/15 hover:bg-white/25 text-white px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-60"
+            >
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
+            <span className="flex items-center gap-2 bg-white/15 text-white px-3 py-2 rounded-lg text-xs font-bold">
+              <span className="w-2 h-2 bg-[#2ECC71] rounded-full" />
+              {source === 'live' ? 'Live GPS' : 'Waiting'} · last refresh{' '}
+              {lastPing.toLocaleTimeString('en-US', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}
+            </span>
+          </div>
         }
       />
 

@@ -83,7 +83,42 @@ const STORAGE_KEYS = {
   endDate: 'subscription_end_date',
   trialEndDate: 'trial_end_date',
   productTier: 'product_tier',
+  lastCheckAt: 'subscription_last_check_at',
 } as const;
+
+/** Guard re-checks the server at most once per day. */
+export const SUBSCRIPTION_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Capacity / status in-memory cache to stop duplicate hits. */
+const CAPACITY_TTL_MS = 30 * 60 * 1000;
+let capacityCache: { at: number; data: import('./subscription-pricing').SubscriptionCapacity } | null =
+  null;
+let capacityInflight: Promise<{
+  success: boolean;
+  data?: import('./subscription-pricing').SubscriptionCapacity;
+  message?: string;
+}> | null = null;
+
+export function isSubscriptionCheckFresh(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ts = Number(localStorage.getItem(STORAGE_KEYS.lastCheckAt) || 0);
+  if (!ts) return false;
+  // Also require a known access flag so first login always hits the API
+  if (localStorage.getItem(STORAGE_KEYS.hasAccess) === null) return false;
+  return Date.now() - ts < SUBSCRIPTION_CHECK_TTL_MS;
+}
+
+export function markSubscriptionChecked() {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(STORAGE_KEYS.lastCheckAt, String(Date.now()));
+}
+
+export function clearSubscriptionCheckStamp() {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem(STORAGE_KEYS.lastCheckAt);
+  capacityCache = null;
+  capacityInflight = null;
+}
 
 function authHeaders(): HeadersInit {
   if (typeof window === 'undefined') return {};
@@ -140,6 +175,8 @@ export function clearSubscriptionCache() {
   Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
   document.cookie = 'subscription_access=; path=/; Max-Age=0';
   document.cookie = 'product_tier=; path=/; Max-Age=0';
+  capacityCache = null;
+  capacityInflight = null;
 }
 
 export function readCachedHasAccess(): boolean | null {
@@ -241,6 +278,7 @@ export async function fetchSubscriptionStatus(token?: string): Promise<Subscript
 
   if (res.ok && data.success) {
     cacheSubscriptionSnapshot(snapshot);
+    markSubscriptionChecked();
   }
 
   return snapshot;
@@ -262,35 +300,49 @@ export async function startTrial(): Promise<{ success: boolean; message?: string
   };
 }
 
-export async function fetchSubscriptionCapacity(): Promise<{
+export async function fetchSubscriptionCapacity(force = false): Promise<{
   success: boolean;
   data?: import('./subscription-pricing').SubscriptionCapacity;
   message?: string;
 }> {
-  const res = await fetch('/api/subscription/capacity', {
-    headers: authHeaders(),
-    cache: 'no-store',
-  });
-  const data = await parseJson(res);
-  if (res.ok && data.success && data.data) {
-    const cached = readCachedSubscription();
-    cacheSubscriptionSnapshot({
-      ...cached,
-      hasAccess: data.data.hasAccess === true ? true : cached.hasAccess,
-      productTier: data.data.productTier || cached.productTier,
-      subscription: {
-        ...cached.subscription,
-        productTier: data.data.productTier || cached.subscription.productTier,
-        plan: data.data.subscriptionPlan || cached.subscription.plan,
-        status: data.data.subscriptionStatus || cached.subscription.status,
-      },
-    });
+  if (!force && capacityCache && Date.now() - capacityCache.at < CAPACITY_TTL_MS) {
+    return { success: true, data: capacityCache.data };
   }
-  return {
-    success: !!data.success,
-    data: data.data,
-    message: data.message,
-  };
+  if (!force && capacityInflight) return capacityInflight;
+
+  capacityInflight = (async () => {
+    const res = await fetch('/api/subscription/capacity', {
+      headers: authHeaders(),
+      cache: 'no-store',
+    });
+    const data = await parseJson(res);
+    if (res.ok && data.success && data.data) {
+      capacityCache = { at: Date.now(), data: data.data };
+      const cached = readCachedSubscription();
+      cacheSubscriptionSnapshot({
+        ...cached,
+        hasAccess: data.data.hasAccess === true ? true : cached.hasAccess,
+        productTier: data.data.productTier || cached.productTier,
+        subscription: {
+          ...cached.subscription,
+          productTier: data.data.productTier || cached.subscription.productTier,
+          plan: data.data.subscriptionPlan || cached.subscription.plan,
+          status: data.data.subscriptionStatus || cached.subscription.status,
+        },
+      });
+    }
+    return {
+      success: !!data.success,
+      data: data.data,
+      message: data.message,
+    };
+  })();
+
+  try {
+    return await capacityInflight;
+  } finally {
+    capacityInflight = null;
+  }
 }
 
 export async function upgradeSubscription(body: {

@@ -41,7 +41,7 @@ export default function StockSummaryReportPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const response = await apiClient.get('/api/warehouse/products?limit=1000');
+      const response = await apiClient.get('/api/warehouse/products?limit=200');
       if (response.success) {
         setProducts(response.data?.data || []);
       }

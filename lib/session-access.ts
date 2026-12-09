@@ -4,6 +4,7 @@ import type { SubscriptionSnapshot } from './subscription-service';
 import {
   cacheSubscriptionSnapshot,
   fetchSubscriptionStatus,
+  markSubscriptionChecked,
 } from './subscription-service';
 
 export type SessionAccessCode =
@@ -94,6 +95,7 @@ export async function fetchSessionAccess(): Promise<SessionAccessResult> {
 
   if (payload.ok === false || payload.hasAccess === false) {
     cacheSubscriptionSnapshot({ hasAccess: false, subscription });
+    markSubscriptionChecked();
     return {
       ok: false,
       code: (payload.code as SessionAccessCode) || 'SUBSCRIPTION_EXPIRED',
@@ -104,6 +106,7 @@ export async function fetchSessionAccess(): Promise<SessionAccessResult> {
   }
 
   cacheSubscriptionSnapshot({ hasAccess: true, subscription });
+  markSubscriptionChecked();
   return {
     ok: true,
     code: 'OK',

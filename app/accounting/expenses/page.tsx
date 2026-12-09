@@ -128,26 +128,42 @@ export default function ExpensesPage() {
   }, []);
 
   // ─── Fetch Expenses ──────────────────────────────────────────
+  // Pass explicit page/filter overrides — never rely on setState then fetch
+  // (React state updates are async, so that always fetched the previous page).
 
-  const fetchExpenses = useCallback(async (resetPage = true) => {
+  const fetchExpenses = useCallback(async (overrides: {
+    page?: number;
+    search?: string;
+    status?: string;
+    expenseType?: string;
+    startDate?: string;
+    endDate?: string;
+  } = {}) => {
     setLoading(true);
     try {
-      const page = resetPage ? 1 : pagination.page;
+      const page = overrides.page ?? 1;
+      const search = overrides.search !== undefined ? overrides.search : searchTerm;
+      const status = overrides.status !== undefined ? overrides.status : filter.status;
+      const expenseType =
+        overrides.expenseType !== undefined ? overrides.expenseType : filter.expenseType;
+      const startDate = overrides.startDate !== undefined ? overrides.startDate : filter.startDate;
+      const endDate = overrides.endDate !== undefined ? overrides.endDate : filter.endDate;
+
       const [response, statsRes] = await Promise.all([
         expenseService.getExpenses({
           page,
           limit: pagination.limit,
-          search: searchTerm || undefined,
-          status: filter.status !== 'All' ? filter.status : undefined,
-          expenseType: filter.expenseType !== 'All' ? filter.expenseType : undefined,
-          startDate: filter.startDate || undefined,
-          endDate: filter.endDate || undefined
+          search: search || undefined,
+          status: status !== 'All' ? status : undefined,
+          expenseType: expenseType !== 'All' ? expenseType : undefined,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined
         }),
         expenseService.getStats({
-          startDate: filter.startDate || undefined,
-          endDate: filter.endDate || undefined,
-          status: filter.status !== 'All' ? filter.status : undefined,
-          expenseType: filter.expenseType !== 'All' ? filter.expenseType : undefined
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+          status: status !== 'All' ? status : undefined,
+          expenseType: expenseType !== 'All' ? expenseType : undefined
         }).catch(() => null)
       ]);
 
@@ -164,7 +180,7 @@ export default function ExpensesPage() {
     } finally {
       setLoading(false);
     }
-  }, [filter, searchTerm, pagination.page, pagination.limit]);
+  }, [filter, searchTerm, pagination.limit]);
 
   // ─── Load More ──────────────────────────────────────────────
 
@@ -190,60 +206,57 @@ export default function ExpensesPage() {
     } finally {
       setLoadingMore(false);
     }
-  }, [pagination.hasNext, pagination.page, pagination.limit, filter, searchTerm]);
+  }, [pagination.hasNext, pagination.page, pagination.limit, filter, searchTerm, loadingMore]);
 
   // ─── Initial Fetch ──────────────────────────────────────────
 
   useEffect(() => {
     fetchDropdownData();
-    fetchExpenses(true);
-  }, []);
-
-  useEffect(() => {
-    fetchExpenses(true);
+    fetchExpenses({ page: 1 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
 
   // ─── Search ──────────────────────────────────────────────────
 
   const handleSearch = (query: string) => {
     setSearchTerm(query);
-    fetchExpenses(true);
+    fetchExpenses({ page: 1, search: query });
   };
 
   const clearSearch = () => {
     setSearchTerm('');
-    fetchExpenses(true);
+    fetchExpenses({ page: 1, search: '' });
   };
 
   // ─── Filter Changes ──────────────────────────────────────────
 
   const handleStatusChange = (status: string) => {
     setFilter(prev => ({ ...prev, status }));
-    fetchExpenses(true);
+    fetchExpenses({ page: 1, status });
   };
 
   const handleTypeChange = (type: string) => {
     setFilter(prev => ({ ...prev, expenseType: type }));
-    fetchExpenses(true);
+    fetchExpenses({ page: 1, expenseType: type });
   };
 
   const handleDateRangeChange = (start: string, end: string) => {
     setFilter(prev => ({ ...prev, startDate: start, endDate: end }));
-    fetchExpenses(true);
+    fetchExpenses({ page: 1, startDate: start, endDate: end });
   };
 
   const clearDateRange = () => {
     setFilter(prev => ({ ...prev, startDate: '', endDate: '' }));
-    fetchExpenses(true);
+    fetchExpenses({ page: 1, startDate: '', endDate: '' });
   };
 
   const handleRefresh = () => {
-    fetchExpenses(true);
+    fetchExpenses({ page: pagination.page });
   };
 
   const handlePageChange = (page: number) => {
-    setPagination(prev => ({ ...prev, page }));
-    fetchExpenses(false);
+    if (page < 1 || page > pagination.pages || page === pagination.page || loading) return;
+    fetchExpenses({ page });
   };
 
   // ─── Create Expense ─────────────────────────────────────────
@@ -256,7 +269,7 @@ export default function ExpensesPage() {
       });
       setShowCreateForm(false);
       setEditingExpense(null);
-      fetchExpenses(true);
+      fetchExpenses({ page: 1 });
     } catch (error: any) {
       console.error('Failed to create expense:', error);
       alert(error.message || 'Failed to create expense');
@@ -273,7 +286,7 @@ export default function ExpensesPage() {
       setEditingExpense(null);
       setShowCreateForm(false);
       setViewingExpense(null);
-      fetchExpenses(true);
+      fetchExpenses({ page: 1 });
     } catch (error: any) {
       console.error('Failed to update expense:', error);
       alert(error.message || 'Failed to update expense');
@@ -299,7 +312,7 @@ export default function ExpensesPage() {
     try {
       await expenseService.postExpense(id);
       setViewingExpense(null);
-      fetchExpenses(true);
+      fetchExpenses({ page: pagination.page });
     } catch (error: any) {
       console.error('Failed to post expense:', error);
       alert(error.message || 'Failed to post expense');
@@ -316,7 +329,7 @@ export default function ExpensesPage() {
     try {
       await expenseService.deleteExpense(id);
       setViewingExpense(null);
-      fetchExpenses(true);
+      fetchExpenses({ page: 1 });
     } catch (error: any) {
       console.error('Failed to delete expense:', error);
       alert(error.message || 'Failed to delete expense');

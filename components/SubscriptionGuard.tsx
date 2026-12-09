@@ -5,10 +5,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import { performLogout } from '../lib/auth-logout';
 import { fetchSessionAccess } from '../lib/session-access';
 import {
-  fetchSubscriptionCapacity,
   isErpOnlyPath,
   isPosOnlyTier,
   isSubscriptionExemptPath,
+  isSubscriptionCheckFresh,
+  markSubscriptionChecked,
   readCachedHasAccess,
   readCachedProductTier,
   readCachedSubscription,
@@ -54,11 +55,9 @@ function titleFor(code?: string) {
 
 /**
  * Client-side account gate:
- * - On app start / route change, verifies user, company, and subscription via API
- * - Deactivated user/company → dialog then logout
- * - Expired subscription → /plans
- * - POS-only tier → block ERP paths, redirect to /pos
- * - No background polling / realtime
+ * - Server check at most once every 24 hours (cached locally)
+ * - Route changes only use cache for POS-only redirects — no API
+ * - Expired / inactive → /plans or logout
  */
 export default function SubscriptionGuard({
   children,
@@ -72,22 +71,51 @@ export default function SubscriptionGuard({
   const checking = useRef(false);
   const deniedRef = useRef(false);
   const logoutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const didDailyCheck = useRef(false);
 
+  const redirectPosAwayFromErp = (posOnly: boolean) => {
+    if (!posOnly || !pathname) return false;
+    if (pathname === '/pos' || pathname.startsWith('/pos/')) return false;
+    if (pathname === '/plans' || pathname.startsWith('/plans/')) return false;
+    if (pathname === '/billing' || pathname.startsWith('/billing/')) return false;
+    if (isErpOnlyPath(pathname)) {
+      setBlocking(true);
+      router.replace('/pos');
+      return true;
+    }
+    return false;
+  };
+
+  // Sync POS-only redirect from cache only — no API on navigation
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!localStorage.getItem('auth_token')) return;
+    if (isSubscriptionExemptPath(pathname || '')) {
+      setBlocking(false);
+      return;
+    }
+
+    const cachedAccess = readCachedHasAccess();
+    if (cachedAccess === false && isSubscriptionCheckFresh()) {
+      setBlocking(true);
+      router.replace('/plans');
+      return;
+    }
+
+    const cached = readCachedSubscription();
+    const cachedPosOnly = isPosOnlyTier(
+      readCachedProductTier() || cached.productTier,
+      cached.subscription.plan,
+      cached.hasAccess
+    );
+    if (redirectPosAwayFromErp(cachedPosOnly)) return;
+    setBlocking(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  // Daily subscription/session check (max 1 API hit per 24h)
   useEffect(() => {
     let cancelled = false;
-
-    const redirectPosAwayFromErp = (posOnly: boolean) => {
-      if (!posOnly || !pathname) return false;
-      if (pathname === '/pos' || pathname.startsWith('/pos/')) return false;
-      if (pathname === '/plans' || pathname.startsWith('/plans/')) return false;
-      if (pathname === '/billing' || pathname.startsWith('/billing/')) return false;
-      if (isErpOnlyPath(pathname)) {
-        setBlocking(true);
-        router.replace('/pos');
-        return true;
-      }
-      return false;
-    };
 
     const kickDeactivated = (code?: string, message?: string) => {
       if (deniedRef.current) return;
@@ -103,8 +131,11 @@ export default function SubscriptionGuard({
       }, 4000);
     };
 
-    const runCheck = async () => {
+    const runDailyCheck = async () => {
       if (typeof window === 'undefined') return;
+      if (didDailyCheck.current) return;
+      didDailyCheck.current = true;
+
       let token = localStorage.getItem('auth_token');
       if (!token) {
         try {
@@ -125,19 +156,32 @@ export default function SubscriptionGuard({
         return;
       }
 
-      const cached = readCachedSubscription();
-      const cachedPosOnly = isPosOnlyTier(
-        readCachedProductTier() || cached.productTier,
-        cached.subscription.plan,
-        cached.hasAccess
-      );
-      if (redirectPosAwayFromErp(cachedPosOnly)) return;
+      // Fresh 24h cache — trust local snapshot, no API
+      if (isSubscriptionCheckFresh()) {
+        const cachedAccess = readCachedHasAccess();
+        if (cachedAccess === false) {
+          setBlocking(true);
+          router.replace('/plans');
+          return;
+        }
+        const cached = readCachedSubscription();
+        const posOnly = isPosOnlyTier(
+          readCachedProductTier() || cached.productTier,
+          cached.subscription.plan,
+          cached.hasAccess
+        );
+        if (redirectPosAwayFromErp(posOnly)) return;
+        setBlocking(false);
+        return;
+      }
 
       if (checking.current) return;
       checking.current = true;
       try {
         const access = await fetchSessionAccess();
         if (cancelled) return;
+
+        markSubscriptionChecked();
 
         if (access.code === 'USER_INACTIVE' || access.code === 'COMPANY_INACTIVE') {
           setBlocking(true);
@@ -151,26 +195,13 @@ export default function SubscriptionGuard({
           return;
         }
 
-        const cachedAccess = readCachedHasAccess();
-        if (cachedAccess === false) {
-          setBlocking(true);
-          router.replace('/plans');
-          return;
-        }
-
-        try {
-          const cap = await fetchSubscriptionCapacity();
-          if (!cancelled && cap.success && cap.data) {
-            const posOnly = isPosOnlyTier(
-              cap.data.productTier,
-              cap.data.subscriptionPlan,
-              true
-            );
-            if (redirectPosAwayFromErp(posOnly)) return;
-          }
-        } catch {
-          /* capacity optional for ERP users */
-        }
+        const cached = readCachedSubscription();
+        const posOnly = isPosOnlyTier(
+          readCachedProductTier() || cached.productTier || access.subscription?.productTier,
+          access.subscription?.plan || cached.subscription.plan,
+          true
+        );
+        if (redirectPosAwayFromErp(posOnly)) return;
 
         setBlocking(false);
       } catch {
@@ -180,13 +211,15 @@ export default function SubscriptionGuard({
       }
     };
 
-    runCheck();
+    void runDailyCheck();
 
     return () => {
       cancelled = true;
       if (logoutTimer.current) clearTimeout(logoutTimer.current);
     };
-  }, [pathname, router]);
+    // Mount once — daily TTL gates the API; pathname handled above via cache
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const confirmLogout = () => {
     const msg = encodeURIComponent(denied?.message || 'Access denied');

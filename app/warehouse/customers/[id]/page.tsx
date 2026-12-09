@@ -262,6 +262,7 @@ export default function CustomerDetailPage() {
     setExporting('print');
     try {
       await ensureBranding();
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
       const win = window.open('', '_blank', 'width=900,height=1200');
       if (!win) return;
       const html = reportRef.current.outerHTML;
@@ -270,23 +271,48 @@ export default function CustomerDetailPage() {
 <html>
 <head>
 <meta charset="utf-8" />
-<title>Customer Account Statement</title>
+<title>Customer Ledger Statement</title>
 <style>
   @page { size: A4; margin: 0; }
   html, body { margin: 0; padding: 0; background: #fff; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   img { max-width: 100%; }
+  table { page-break-inside: auto; }
+  tr { page-break-inside: avoid; page-break-after: auto; }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
 </style>
 </head>
 <body>${html}</body>
 </html>`);
       win.document.close();
       win.focus();
-      setTimeout(() => {
-        win.print();
-      }, 600);
+      const triggerPrint = () => {
+        try {
+          win.print();
+        } catch {
+          /* ignore */
+        }
+      };
+      const imgs = Array.from(win.document.images || []);
+      if (imgs.length === 0) {
+        setTimeout(triggerPrint, 400);
+      } else {
+        await Promise.all(
+          imgs.map(
+            (img) =>
+              new Promise<void>((resolve) => {
+                if (img.complete) return resolve();
+                img.onload = () => resolve();
+                img.onerror = () => resolve();
+                setTimeout(() => resolve(), 1500);
+              })
+          )
+        );
+        setTimeout(triggerPrint, 200);
+      }
     } finally {
-      setTimeout(() => setExporting(null), 600);
+      setTimeout(() => setExporting(null), 800);
     }
   };
 
@@ -332,20 +358,27 @@ export default function CustomerDetailPage() {
       const { createBrandedReport } = await import('@/lib/pdf-branding');
       const autoTable = (await import('jspdf-autotable')).default;
       const { doc, margin, startY, accentHex, finalize } = await createBrandedReport({
-        reportTitle: 'Customer Account Statement',
+        reportTitle: 'Customer Ledger Statement',
       });
 
-      const fmt = (value: number) => `${data.company.currencyCode || 'PKR'} ${plainMoney(value)}`;
+      const symbol = data.company.currencySymbol || data.company.currencyCode || 'Rs.';
+      const fmt = (value: number) => `${symbol} ${plainMoney(value)}`;
+      const paymentsOnly = Math.max(
+        Number(summary.totalReceived || 0) - Number(summary.totalCredits || 0),
+        0
+      );
       let y = startY;
 
-      doc.setFontSize(10);
+      doc.setFontSize(11);
       doc.setTextColor(30, 41, 59);
+      doc.setFont('helvetica', 'bold');
       doc.text(data.customer.name, margin, y);
       y += 5;
+      doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(100, 116, 139);
       const contact = [
-        data.customer.customerNumber,
+        data.customer.customerNumber ? `A/C ${data.customer.customerNumber}` : '',
         data.customer.phone,
         data.customer.email,
       ]
@@ -362,34 +395,41 @@ export default function CustomerDetailPage() {
         y += 4;
       }
       doc.text(`Period: ${periodText(data.period)}`, margin, y);
-      y += 4;
+      y += 5;
+      doc.setTextColor(30, 41, 59);
       doc.text(
-        `Opening: ${fmt(summary.openingBalance)}   Invoiced: ${fmt(
-          summary.totalInvoiced
-        )}   Received: ${fmt(summary.totalReceived)}   Closing: ${fmt(
-          summary.closingBalance
-        )}   Outstanding: ${fmt(summary.totalOutstanding)}`,
+        `Opening: ${fmt(summary.openingBalance)}   Invoices: ${fmt(summary.totalInvoiced)}   Payments: ${fmt(paymentsOnly)}   Credit Notes: ${fmt(summary.totalCredits)}   Closing: ${fmt(summary.closingBalance)}`,
         margin,
         y
       );
       y += 7;
 
-      const ordersBody = data.orders.length
-        ? data.orders.map((order) => [
-            order.orderNumber,
-            dateLabel(order.orderDate),
-            order.orderStatus,
-            order.deliveryStatus,
-            fmt(order.grandTotal),
-            fmt(order.paid),
-            fmt(order.remaining),
-          ])
-        : [['No orders in this period', '', '', '', '', '', '']];
+      const ledgerBody = [
+        ['', 'Opening Balance', '', '', '', '', fmt(summary.openingBalance)],
+        ...data.ledger.map((line) => [
+          dateLabel(line.date),
+          line.documentNumber,
+          line.documentType,
+          line.description || line.documentType,
+          line.debit ? fmt(line.debit) : '—',
+          line.credit ? fmt(line.credit) : '—',
+          fmt(line.runningBalance),
+        ]),
+        [
+          '',
+          'Closing Balance / Period Totals',
+          '',
+          '',
+          fmt(summary.totalInvoiced),
+          fmt(summary.totalReceived),
+          fmt(summary.closingBalance),
+        ],
+      ];
 
       autoTable(doc, {
         startY: y,
-        head: [['Order #', 'Date', 'Status', 'Delivery', 'Total', 'Paid', 'Remaining']],
-        body: ordersBody,
+        head: [['Date', 'Document #', 'Type', 'Particulars', 'Debit', 'Credit', 'Balance']],
+        body: ledgerBody,
         theme: 'grid',
         headStyles: { fillColor: accentHex, textColor: '#ffffff', fontSize: 7.5 },
         styles: { fontSize: 7, cellPadding: 1.8 },
@@ -400,67 +440,9 @@ export default function CustomerDetailPage() {
         },
         margin: { left: margin, right: margin },
       });
-      y = ((doc as any).lastAutoTable?.finalY || y) + 8;
-      if (y > 245) {
-        doc.addPage();
-        y = margin;
-      }
-
-      const paymentsBody = data.payments.length
-        ? data.payments.map((payment) => [
-            payment.paymentNumber,
-            dateLabel(payment.paymentDate),
-            payment.paymentMethod || '—',
-            payment.reference || payment.bankAccountName || '—',
-            fmt(payment.amount),
-          ])
-        : [['No payments in this period', '', '', '', '']];
-
-      autoTable(doc, {
-        startY: y,
-        head: [['Receipt #', 'Date', 'Method', 'Reference', 'Amount']],
-        body: paymentsBody,
-        theme: 'grid',
-        headStyles: { fillColor: accentHex, textColor: '#ffffff', fontSize: 7.5 },
-        styles: { fontSize: 7, cellPadding: 1.8 },
-        columnStyles: { 4: { halign: 'right' } },
-        margin: { left: margin, right: margin },
-      });
-      y = ((doc as any).lastAutoTable?.finalY || y) + 8;
-      if (y > 235) {
-        doc.addPage();
-        y = margin;
-      }
-
-      const ledgerBody = [
-        ['', 'Opening Balance', '', '', '', fmt(summary.openingBalance)],
-        ...data.ledger.map((line) => [
-          dateLabel(line.date),
-          line.documentNumber,
-          line.documentType,
-          line.debit ? fmt(line.debit) : '—',
-          line.credit ? fmt(line.credit) : '—',
-          fmt(line.runningBalance),
-        ]),
-      ];
-
-      autoTable(doc, {
-        startY: y,
-        head: [['Date', 'Document', 'Type', 'Debit', 'Credit', 'Balance']],
-        body: ledgerBody,
-        theme: 'grid',
-        headStyles: { fillColor: accentHex, textColor: '#ffffff', fontSize: 7.5 },
-        styles: { fontSize: 7, cellPadding: 1.8 },
-        columnStyles: {
-          3: { halign: 'right' },
-          4: { halign: 'right' },
-          5: { halign: 'right' },
-        },
-        margin: { left: margin, right: margin },
-      });
 
       finalize({
-        filename: `customer_statement_${data.customer.customerNumber || data.customer.id}_${Date.now()}.pdf`,
+        filename: `customer_ledger_${data.customer.customerNumber || data.customer.id}_${Date.now()}.pdf`,
       });
     } catch (err: any) {
       alert(err?.message || 'PDF export failed');
@@ -1184,7 +1166,7 @@ export default function CustomerDetailPage() {
               <tfoot>
                 <tr className="bg-gray-100 border-t-2 border-gray-300">
                   <td colSpan={5} className="p-3 text-right text-[10px] uppercase font-bold text-gray-600">
-                    Period Totals
+                    Closing Balance / Period Totals
                   </td>
                   <td className="p-3 text-right font-bold text-gray-900">
                     {money(summary.totalInvoiced, currency)}
@@ -1206,9 +1188,9 @@ export default function CustomerDetailPage() {
         <div className="space-y-4">
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-gray-900">Customer Account Statement</h3>
+              <h3 className="text-sm font-bold text-gray-900">Customer Ledger Statement</h3>
               <p className="text-xs text-gray-500">
-                A4 statement using your saved report branding — print, PDF or JPEG
+                Proper A4 party ledger with running balance — print, PDF or JPEG
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

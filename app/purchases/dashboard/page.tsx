@@ -76,6 +76,7 @@ type DashboardData = {
     grossSpend: number;
   };
   returns: { total: number; amount: number };
+  credits: { total: number; amount: number; applied: number; remaining: number };
   payments: { totalPaid: number };
   spendTrend: SpendPoint[];
   orderStatuses: OrderStatus[];
@@ -191,6 +192,8 @@ export default function PurchasesDashboardPage() {
   const paidAmount = invoices?.paidAmount ?? 0;
   const outstanding = invoices?.outstanding ?? 0;
   const returnsTotal = data?.returns?.total ?? 0;
+  const creditsRemaining = data?.credits?.remaining ?? 0;
+  const creditsIssued = data?.credits?.amount ?? 0;
 
   const trendData = useMemo(() => {
     const trend = data?.spendTrend ?? [];
@@ -223,7 +226,8 @@ export default function PurchasesDashboardPage() {
   const overviewRows = [
     { label: 'Total Spend', value: totalSpend, color: ACCENT, isCurrency: true },
     { label: 'Amount Paid', value: paidAmount, color: '#22c55e', isCurrency: true },
-    { label: 'Outstanding', value: outstanding, color: '#f59e0b', isCurrency: true },
+    { label: 'Remaining AP', value: outstanding, color: '#f59e0b', isCurrency: true },
+    { label: 'Supplier credits', value: creditsIssued, color: '#0ea5e9', isCurrency: true },
     { label: 'Total Orders', value: orders?.total ?? 0, color: '#8b5cf6', isCurrency: false },
     { label: 'Approved', value: orders?.approved ?? 0, color: '#06b6d4', isCurrency: false },
     { label: 'Returns', value: returnsTotal, color: '#ef4444', isCurrency: false },
@@ -258,12 +262,12 @@ export default function PurchasesDashboardPage() {
       badgeUp: true,
     },
     {
-      label: 'Outstanding',
+      label: 'Remaining AP',
       value: formatCurrency(outstanding),
-      sub: `${invoices?.total ?? 0} invoices total`,
+      sub: `${formatCurrency(creditsRemaining)} unapplied credit`,
       icon: Clock,
       color: 'bg-amber-50 text-amber-600',
-      badge: outstanding > 0 ? 'Pending' : 'Clear',
+      badge: outstanding > 0 ? 'Payable' : 'Clear',
       badgeUp: outstanding <= 0,
     },
     {
@@ -335,7 +339,7 @@ export default function PurchasesDashboardPage() {
                 </p>
                 <p className="text-3xl font-bold text-gray-900 mt-1">{formatCurrency(totalSpend)}</p>
                 <p className="text-sm text-gray-500 mt-1">
-                  {formatCurrency(paidAmount)} paid · {formatCurrency(outstanding)} outstanding
+                  {formatCurrency(paidAmount)} paid · {formatCurrency(outstanding)} remaining AP · {formatCurrency(creditsIssued)} credits
                 </p>
               </div>
               <div className="grid grid-cols-3 gap-6">

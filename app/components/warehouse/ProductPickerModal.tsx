@@ -17,11 +17,23 @@ export interface PickerProduct {
   sku: string;
   currentStock?: number;
   availableStock?: number;
+  locationStock?: number;
   costPrice?: number;
   averageCost?: number;
   stockUnitName?: string;
+  stockUnit?: string;
   categoryName?: string;
   barcodeNumber?: string;
+  isBatchManaged?: boolean;
+  isExpiryManaged?: boolean;
+  hasExpiry?: boolean;
+  isSerialManaged?: boolean;
+  trackInventory?: boolean;
+  allowFractionalQty?: boolean;
+  purchaseUnitName?: string;
+  purchaseConversionFactor?: number;
+  itemType?: string;
+  openingStockPosted?: boolean;
 }
 
 interface ProductPickerModalProps {
@@ -31,6 +43,8 @@ interface ProductPickerModalProps {
   locationId?: string;
   title?: string;
   excludeProductIds?: string[];
+  /** company = full catalog (stock-in); default is location-assigned only */
+  scope?: 'company' | 'location';
 }
 
 export default function ProductPickerModal({
@@ -40,6 +54,7 @@ export default function ProductPickerModal({
   locationId,
   title = 'Select product',
   excludeProductIds = [],
+  scope,
 }: ProductPickerModalProps) {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -72,6 +87,7 @@ export default function ProductPickerModal({
       });
       if (debouncedSearch) params.set('search', debouncedSearch);
       if (locationId) params.set('locationId', locationId);
+      if (scope === 'company') params.set('scope', 'company');
 
       const res = await apiClient.get(`/api/warehouse/products?${params.toString()}`);
       const body = res.data;
@@ -94,7 +110,7 @@ export default function ProductPickerModal({
     } finally {
       setLoading(false);
     }
-  }, [open, page, limit, debouncedSearch, locationId]);
+  }, [open, page, limit, debouncedSearch, locationId, scope]);
 
   useEffect(() => {
     void fetchProducts();

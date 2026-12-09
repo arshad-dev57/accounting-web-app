@@ -50,6 +50,10 @@ export function attachHidBarcodeScanner() {
     const settings = loadPosSettings();
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+    // Some HID wedges / IME / Autofill events omit `key`.
+    const key = typeof e.key === 'string' ? e.key : '';
+    if (!key) return;
+
     const target = e.target as HTMLElement | null;
     const tag = target?.tagName?.toLowerCase();
     const isScanField = target?.dataset?.posScan === '1';
@@ -59,7 +63,7 @@ export function attachHidBarcodeScanner() {
     }
 
     const suffix = settings.scannerSuffix || 'Enter';
-    const isSuffix = e.key === suffix || (suffix === 'Enter' && e.key === 'Enter');
+    const isSuffix = key === suffix || (suffix === 'Enter' && key === 'Enter');
 
     if (isSuffix) {
       const code = buffer.trim();
@@ -73,8 +77,8 @@ export function attachHidBarcodeScanner() {
       return;
     }
 
-    if (e.key.length === 1) {
-      buffer += e.key;
+    if (key.length === 1) {
+      buffer += key;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         buffer = '';

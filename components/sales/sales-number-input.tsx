@@ -19,7 +19,8 @@ export const SalesNumberInput: React.FC<SalesNumberInputProps> = ({
   onChange,
   min = 0,
   max,
-  step = 1,
+  // "any" avoids HTML5 step mismatch (e.g. min=0.001 + step=0.01 rejects 1)
+  step = 'any',
   className = '',
   placeholder = '0',
   disabled = false,

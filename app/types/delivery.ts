@@ -40,6 +40,8 @@ export interface Delivery {
   paymentStatus?: 'Unpaid' | 'Partially Paid' | 'Paid' | 'Overdue';
   paidAmount?: number;
   outstandingAmount?: number;
+  /** False when delivery/order qty is already fully invoiced (e.g. SO invoiced before DN). */
+  hasInvoiceRemaining?: boolean;
 }
 
 export interface DeliveryStats {

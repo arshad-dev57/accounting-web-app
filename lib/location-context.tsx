@@ -123,6 +123,11 @@ export function LocationProvider({
       setStoredLocationId(null);
       setSelectedId('');
       setLocations([]);
+      try {
+        localStorage.removeItem('cached_locations_ts');
+      } catch {
+        /* ignore */
+      }
       void refresh();
     };
     window.addEventListener('active-company-changed', onCompany);

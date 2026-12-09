@@ -86,8 +86,7 @@ export function FiscalYearProvider({ children }: { children: React.ReactNode }) 
       setFiscalYears(cached);
       applyFiscalSelection(cached, setSelectedId);
       setLoading(false);
-      // Still refresh in background so company switch picks up server truth
-      void refresh();
+      // Cache hit — do not refetch on every module remount
       return;
     }
     setFiscalYears([]);
@@ -108,6 +107,13 @@ export function FiscalYearProvider({ children }: { children: React.ReactNode }) 
       setFiscalYears([]);
       setSelectedId('');
       setLoading(true);
+      try {
+        const cid = getStoredCompanyId();
+        if (cid) localStorage.removeItem(`cached_fiscal_years_ts:${cid}`);
+        localStorage.removeItem('cached_fiscal_years_ts');
+      } catch {
+        /* ignore */
+      }
       // Company id already updated in storage before this event
       loadForActiveCompany();
     };

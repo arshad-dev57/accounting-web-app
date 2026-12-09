@@ -72,6 +72,7 @@ function usePurchasesTopGroups(): ModuleTopNavGroup[] {
   ];
   const returnsRefundsPages = [
     { path: '/purchases/returns', label: 'Purchase Returns', permission: 'purchase-returns' },
+    { path: '/purchases/credit-notes', label: 'Credit Notes', permission: 'purchase-returns' },
     { path: '/purchases/refunds', label: 'Refunds', permission: 'refunds' },
   ];
   const settingsPages = [
@@ -141,6 +142,7 @@ function PurchasesSidebar() {
 
   const returnsRefundsPages = [
     { path: '/purchases/returns', label: 'Purchase Returns', permission: 'purchase-returns' },
+    { path: '/purchases/credit-notes', label: 'Credit Notes', permission: 'purchase-returns' },
     { path: '/purchases/refunds', label: 'Refunds', permission: 'refunds' },
   ];
 
@@ -257,7 +259,9 @@ function PurchasesSidebar() {
             <div className="ml-6 mt-1 space-y-1">
               {filteredReturnsRefundsPages.map((page) => {
                 const iconMap: Record<string, React.ReactNode> = {
-                  'purchase-returns': <Undo2 className="w-4 h-4" />,
+                  'purchase-returns': page.path.includes('credit-notes')
+                    ? <FileText className="w-4 h-4" />
+                    : <Undo2 className="w-4 h-4" />,
                   'refunds': <DollarSign className="w-4 h-4" />,
                 };
                 

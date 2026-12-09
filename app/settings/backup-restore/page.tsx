@@ -82,9 +82,8 @@ export function BackupRestoreSettingsPage() {
   useEffect(() => {
     if (!ready) return;
     if (!canManage) return;
+    // Load once — no 10s polling of backups + companies
     void load();
-    const t = setInterval(() => void load(), 10000);
-    return () => clearInterval(t);
   }, [ready, canManage, load]);
 
   const selectedNames = useMemo(

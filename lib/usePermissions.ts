@@ -24,6 +24,77 @@ export interface EffectivePermissionInfo {
 }
 
 const EFFECTIVE_CACHE_KEY = 'user_effective_rbac';
+/** Skip network if warm cache is younger than this. */
+const EFFECTIVE_TTL_MS = 30 * 60 * 1000;
+
+type EffectiveCachePayload = {
+  userId: string;
+  permissionMap: Record<string, EffectivePermissionInfo>;
+  scopes: Record<string, string>;
+  timestamp: number;
+};
+
+let permissionsInflight: Promise<EffectiveCachePayload | null> | null = null;
+
+function readEffectiveCache(userId: string): EffectiveCachePayload | null {
+  if (typeof window === 'undefined') return null;
+  const cachedRaw = localStorage.getItem(EFFECTIVE_CACHE_KEY);
+  if (!cachedRaw) return null;
+  try {
+    const cached = JSON.parse(cachedRaw) as EffectiveCachePayload;
+    if (cached.userId !== userId || !cached.permissionMap) {
+      localStorage.removeItem(EFFECTIVE_CACHE_KEY);
+      return null;
+    }
+    return cached;
+  } catch {
+    localStorage.removeItem(EFFECTIVE_CACHE_KEY);
+    return null;
+  }
+}
+
+function isEffectiveCacheFresh(cached: EffectiveCachePayload | null): boolean {
+  if (!cached) return false;
+  if (!Object.keys(cached.permissionMap || {}).length) return false;
+  return Date.now() - Number(cached.timestamp || 0) < EFFECTIVE_TTL_MS;
+}
+
+async function fetchEffectivePermissionsShared(
+  userId: string,
+  force = false
+): Promise<EffectiveCachePayload | null> {
+  const warm = readEffectiveCache(userId);
+  if (!force && isEffectiveCacheFresh(warm)) return warm;
+  if (!force && permissionsInflight) return permissionsInflight;
+
+  permissionsInflight = (async () => {
+    try {
+      const res = await apiClient.get<any>(
+        `/api/admin/roles/user-effective-permissions/${userId}`
+      );
+      if (!res.success) return warm;
+      const payload = res.data?.data ?? res.data;
+      const effective = payload?.effective;
+      if (!effective) return warm;
+      const next: EffectiveCachePayload = {
+        userId,
+        permissionMap: effective.permissionMap || {},
+        scopes: effective.scopes || {},
+        timestamp: Date.now(),
+      };
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(EFFECTIVE_CACHE_KEY, JSON.stringify(next));
+      }
+      return next;
+    } catch {
+      return warm;
+    } finally {
+      permissionsInflight = null;
+    }
+  })();
+
+  return permissionsInflight;
+}
 
 export function usePermissions() {
   const [user, setUser] = useState<UserData | null>(null);
@@ -34,10 +105,10 @@ export function usePermissions() {
   /** True once we have a trusted map (or confirmed admin) — prevents dashboard flash. */
   const [ready, setReady] = useState(false);
 
-  const loadUserData = useCallback(async () => {
+  const loadUserData = useCallback(async (force = false) => {
     try {
       setLoading(true);
-      setReady(false);
+      if (force) setReady(false);
       if (typeof window !== 'undefined' && !localStorage.getItem('auth_token')) {
         try {
           const { hydrateAuthFromSession } = await import('./auth-session-hydrate');
@@ -46,7 +117,7 @@ export function usePermissions() {
           /* ignore */
         }
       }
-      let parsedUser = loadUserFromLocal();
+      const parsedUser = loadUserFromLocal();
       setUser(parsedUser);
 
       if (!parsedUser?.id) {
@@ -66,54 +137,20 @@ export function usePermissions() {
         return;
       }
 
-      // Warm from cache only if it belongs to this user AND has at least one entry
-      let hadWarmCache = false;
-      if (typeof window !== 'undefined') {
-        const cachedRaw = localStorage.getItem(EFFECTIVE_CACHE_KEY);
-        if (cachedRaw) {
-          try {
-            const cached = JSON.parse(cachedRaw);
-            if (cached.userId === parsedUser.id && cached.permissionMap) {
-              setEffectiveMap(cached.permissionMap || {});
-              setScopesMap(cached.scopes || {});
-              hadWarmCache = Object.keys(cached.permissionMap || {}).length > 0;
-              if (hadWarmCache) setReady(true);
-            } else {
-              localStorage.removeItem(EFFECTIVE_CACHE_KEY);
-            }
-          } catch {
-            localStorage.removeItem(EFFECTIVE_CACHE_KEY);
-          }
+      const warm = readEffectiveCache(parsedUser.id);
+      if (warm && Object.keys(warm.permissionMap || {}).length > 0) {
+        setEffectiveMap(warm.permissionMap || {});
+        setScopesMap(warm.scopes || {});
+        setReady(true);
+        if (!force && isEffectiveCacheFresh(warm)) {
+          return;
         }
       }
 
-      try {
-        const res = await apiClient.get<any>(
-          `/api/admin/roles/user-effective-permissions/${parsedUser.id}`
-        );
-        if (res.success) {
-          const payload = res.data?.data ?? res.data;
-          const effective = payload?.effective;
-          if (effective) {
-            const pMap = effective.permissionMap || {};
-            const sMap = effective.scopes || {};
-            setEffectiveMap(pMap);
-            setScopesMap(sMap);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem(
-                EFFECTIVE_CACHE_KEY,
-                JSON.stringify({
-                  userId: parsedUser.id,
-                  permissionMap: pMap,
-                  scopes: sMap,
-                  timestamp: Date.now(),
-                })
-              );
-            }
-          }
-        }
-      } catch {
-        // Offline: keep warm cache if any
+      const next = await fetchEffectivePermissionsShared(parsedUser.id, force);
+      if (next) {
+        setEffectiveMap(next.permissionMap || {});
+        setScopesMap(next.scopes || {});
       }
       setReady(true);
     } catch (error) {
@@ -125,12 +162,12 @@ export function usePermissions() {
   }, []);
 
   useEffect(() => {
-    loadUserData();
+    void loadUserData(false);
   }, [loadUserData]);
 
   useEffect(() => {
     const onHydrated = () => {
-      void loadUserData();
+      void loadUserData(true);
     };
     window.addEventListener('auth-session-hydrated', onHydrated);
     return () => window.removeEventListener('auth-session-hydrated', onHydrated);
@@ -400,6 +437,6 @@ export function usePermissions() {
     hasAnyModuleAccess,
     isAdmin: admin,
     canViewRegisteredUsers: canViewRegisteredUsers(user?.email),
-    reload: loadUserData,
+    reload: () => loadUserData(true),
   };
 }

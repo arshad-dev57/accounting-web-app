@@ -22,7 +22,7 @@ export default function PipelinePage() {
     setError(null);
     try {
       // Fetch up to 200 for the pipeline view
-      const result = await getOpportunities({ limit: 200 });
+      const result = await getOpportunities({ limit: 100 });
       setOpportunities(result.opportunities ?? []);
     } catch (e: any) {
       setError(e.message || 'Failed to load pipeline');

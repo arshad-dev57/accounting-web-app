@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import InstallmentAccountSummary from '@/components/installments/InstallmentAccountSummary';
+import { loadPdfBranding, type PdfBranding } from '@/lib/pdf-branding';
+import { SupplierApLedgerReport } from '@/components/suppliers/SupplierApLedgerReport';
 
 export default function SupplierDetailPage() {
   const { id } = useParams() as { id: string };
@@ -38,7 +40,10 @@ export default function SupplierDetailPage() {
   const [ledgerData, setLedgerData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'overview' | 'ledger' | 'invoices' | 'payments' | 'returns'>('ledger');
+  const [activeTab, setActiveTab] = useState<'overview' | 'ledger' | 'invoices' | 'payments' | 'returns' | 'credits'>('ledger');
+  const [branding, setBranding] = useState<PdfBranding | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const reportRef = useRef<HTMLDivElement>(null);
 
   const fetchSupplierData = async () => {
     if (!id) return;
@@ -105,6 +110,12 @@ export default function SupplierDetailPage() {
     fetchSupplierData();
   }, [id]);
 
+  useEffect(() => {
+    loadPdfBranding()
+      .then((value) => setBranding(value))
+      .catch(() => setBranding(null));
+  }, []);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[450px]">
@@ -142,10 +153,79 @@ export default function SupplierDetailPage() {
   const invoices = ledger.filter((l: any) => l.documentType === 'Purchase Invoice');
   const payments = ledger.filter((l: any) => l.documentType === 'Payment');
   const returns = ledger.filter((l: any) => l.documentType === 'Purchase Return');
+  const creditNotes = ledger.filter((l: any) => l.documentType === 'Credit Note');
 
   const totalInvoiced = invoices.reduce((acc: number, curr: any) => acc + (curr.localAmount || 0), 0);
   const totalPaid = payments.reduce((acc: number, curr: any) => acc + (curr.localAmount || 0), 0);
   const totalReturned = returns.reduce((acc: number, curr: any) => acc + (curr.localAmount || 0), 0);
+  const totalCredits = creditNotes.reduce((acc: number, curr: any) => acc + (curr.localAmount || 0), 0);
+  const unappliedCredit = totals.unappliedCredit ?? creditNotes.reduce((acc: number, curr: any) => acc + (curr.remainingAmount || 0), 0);
+
+  const handlePrint = async () => {
+    setPrinting(true);
+    try {
+      let nextBranding = branding;
+      if (!nextBranding) {
+        try {
+          nextBranding = await loadPdfBranding();
+          setBranding(nextBranding);
+        } catch {
+          nextBranding = null;
+        }
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      if (!reportRef.current) return;
+      const win = window.open('', '_blank', 'width=900,height=1200');
+      if (!win) return;
+      win.document.open();
+      win.document.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Supplier Ledger Statement</title>
+<style>
+  @page { size: A4; margin: 0; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  img { max-width: 100%; }
+  table { page-break-inside: auto; }
+  tr { page-break-inside: avoid; page-break-after: auto; }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
+</style>
+</head>
+<body>${reportRef.current.outerHTML}</body>
+</html>`);
+      win.document.close();
+      win.focus();
+      const triggerPrint = () => {
+        try {
+          win.print();
+        } catch {
+          /* ignore */
+        }
+      };
+      const imgs = Array.from(win.document.images || []);
+      if (imgs.length === 0) {
+        setTimeout(triggerPrint, 400);
+      } else {
+        await Promise.all(
+          imgs.map(
+            (img) =>
+              new Promise<void>((resolve) => {
+                if (img.complete) return resolve();
+                img.onload = () => resolve();
+                img.onerror = () => resolve();
+                setTimeout(() => resolve(), 1500);
+              })
+          )
+        );
+        setTimeout(triggerPrint, 200);
+      }
+    } finally {
+      setTimeout(() => setPrinting(false), 800);
+    }
+  };
 
   return (
     <div className="space-y-6 pb-12">
@@ -167,11 +247,12 @@ export default function SupplierDetailPage() {
             Refresh
           </button>
           <button
-            onClick={() => window.print()}
-            className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-gray-200 transition-colors"
+            onClick={handlePrint}
+            disabled={printing}
+            className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-gray-200 transition-colors disabled:opacity-60"
           >
             <Printer className="w-3.5 h-3.5" />
-            Print AP Ledger
+            {printing ? 'Preparing…' : 'Print AP Ledger'}
           </button>
         </div>
       </div>
@@ -223,9 +304,12 @@ export default function SupplierDetailPage() {
           {/* Key Metric Highlights */}
           <div className="grid grid-cols-2 gap-3 min-w-[280px]">
             <div className="bg-white/10 backdrop-blur-md p-3 rounded-xl border border-white/15">
-              <div className="text-[10px] uppercase font-bold text-white/70">Net Accounts Payable</div>
+              <div className="text-[10px] uppercase font-bold text-white/70">Remaining AP</div>
               <div className="text-lg font-black text-rose-300">
                 Rs. {(totals.localBalance || 0).toLocaleString()}
+              </div>
+              <div className="text-[10px] text-sky-200 mt-1">
+                Unapplied credit Rs. {Number(unappliedCredit || 0).toLocaleString()}
               </div>
             </div>
             <div className="bg-white/10 backdrop-blur-md p-3 rounded-xl border border-white/15">
@@ -238,13 +322,13 @@ export default function SupplierDetailPage() {
         </div>
 
         {/* Summary KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-white/15">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mt-6 pt-6 border-t border-white/15">
           <div>
             <div className="text-[10px] text-white/60 font-semibold uppercase">Total Purchases (Debit)</div>
             <div className="text-sm font-bold text-white">Rs. {totalInvoiced.toLocaleString()}</div>
           </div>
           <div>
-            <div className="text-[10px] text-white/60 font-semibold uppercase">Total Payments Made (Credit)</div>
+            <div className="text-[10px] text-white/60 font-semibold uppercase">Payments Made</div>
             <div className="text-sm font-bold text-emerald-300">Rs. {totalPaid.toLocaleString()}</div>
           </div>
           <div>
@@ -252,8 +336,12 @@ export default function SupplierDetailPage() {
             <div className="text-sm font-bold text-amber-300">Rs. {totalReturned.toLocaleString()}</div>
           </div>
           <div>
-            <div className="text-[10px] text-white/60 font-semibold uppercase">Ledger Records</div>
-            <div className="text-sm font-bold text-white">{ledger.length} Entries</div>
+            <div className="text-[10px] text-white/60 font-semibold uppercase">Credit Notes</div>
+            <div className="text-sm font-bold text-sky-300">Rs. {totalCredits.toLocaleString()}</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-white/60 font-semibold uppercase">Remaining AP</div>
+            <div className="text-sm font-bold text-white">Rs. {(totals.localBalance || 0).toLocaleString()}</div>
           </div>
         </div>
       </div>
@@ -304,6 +392,14 @@ export default function SupplierDetailPage() {
           Returns ({returns.length})
         </button>
         <button
+          onClick={() => setActiveTab('credits')}
+          className={'px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-2 ' +
+            (activeTab === 'credits' ? 'border-[#014582] text-[#014582]' : 'border-transparent text-gray-500 hover:text-gray-800')}
+        >
+          <FileText className="w-4 h-4" />
+          Credit Notes ({creditNotes.length})
+        </button>
+        <button
           onClick={() => setActiveTab('overview')}
           className={'px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-2 ' +
             (activeTab === 'overview' ? 'border-[#014582] text-[#014582]' : 'border-transparent text-gray-500 hover:text-gray-800')}
@@ -345,7 +441,7 @@ export default function SupplierDetailPage() {
                     <th className="p-3">Type</th>
                     <th className="p-3">Direction</th>
                     <th className="p-3 text-right">Debit (Purchase)</th>
-                    <th className="p-3 text-right">Credit (Paid/Return)</th>
+                    <th className="p-3 text-right">Credit (Paid/Return/CN)</th>
                     <th className="p-3 text-right font-black">Running Payable</th>
                   </tr>
                 </thead>
@@ -385,7 +481,7 @@ export default function SupplierDetailPage() {
                       Rs. {totalInvoiced.toLocaleString()}
                     </td>
                     <td className="p-3 text-right font-bold text-emerald-600">
-                      Rs. {(totalPaid + totalReturned).toLocaleString()}
+                      Rs. {(totalPaid + totalReturned + totalCredits).toLocaleString()}
                     </td>
                     <td className="p-3 text-right font-black text-[#014582]">
                       Rs. {(totals.localBalance || 0).toLocaleString()}
@@ -498,6 +594,40 @@ export default function SupplierDetailPage() {
         </div>
       )}
 
+      {activeTab === 'credits' && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-gray-200 bg-gray-50 font-bold text-sm text-gray-800">
+            Credit Notes ({creditNotes.length}) · Unapplied Rs. {Number(unappliedCredit || 0).toLocaleString()}
+          </div>
+          {creditNotes.length === 0 ? (
+            <div className="p-8 text-center text-gray-500 text-xs">No supplier credit notes recorded.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-gray-100 text-gray-700 font-bold uppercase tracking-wider text-[10px] border-b">
+                    <th className="p-3">Date</th>
+                    <th className="p-3">Credit #</th>
+                    <th className="p-3 text-right">Issued</th>
+                    <th className="p-3 text-right">Remaining</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {creditNotes.map((cn: any, idx: number) => (
+                    <tr key={cn.documentId || idx} className="hover:bg-gray-50">
+                      <td className="p-3 text-gray-600">{cn.date ? new Date(cn.date).toLocaleDateString() : '-'}</td>
+                      <td className="p-3 font-mono font-bold text-sky-700">{cn.documentNumber}</td>
+                      <td className="p-3 text-right font-bold text-sky-600">Rs. {cn.localAmount?.toLocaleString()}</td>
+                      <td className="p-3 text-right font-bold text-amber-600">Rs. {Number(cn.remainingAmount || 0).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Company Details */}
@@ -577,6 +707,31 @@ export default function SupplierDetailPage() {
           </div>
         </div>
       )}
+
+      <div
+        aria-hidden
+        style={{
+          position: 'fixed',
+          left: '-10000px',
+          top: 0,
+          width: '210mm',
+          background: '#fff',
+          pointerEvents: 'none',
+        }}
+      >
+        <SupplierApLedgerReport
+          ref={reportRef}
+          branding={branding}
+          supplier={supplier}
+          ledger={ledger}
+          totals={{ ...totals, unappliedCredit }}
+          totalInvoiced={totalInvoiced}
+          totalPaid={totalPaid}
+          totalReturned={totalReturned}
+          totalCredits={totalCredits}
+          currencySymbol={supplier?.currency?.symbol || 'Rs.'}
+        />
+      </div>
     </div>
   );
 }

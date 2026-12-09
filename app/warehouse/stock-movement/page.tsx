@@ -2,1064 +2,828 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback } from 'react';
-import { findProductFromScan, useHardwareBarcodeScanner } from '@/lib/use-hardware-scanner';
-import { matchScannedProduct } from '@/lib/pos-scanner';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import toast from 'react-hot-toast';
 import {
-  ArrowLeft, Search, Plus, Minus, Package, Box,
-  Truck, TrendingUp, TrendingDown, Calendar,
-  User, FileText, CheckCircle, XCircle,
-  AlertCircle, Loader2, ChevronDown, X,
-  Layers, BarChart3, Filter, Download,
-  Printer, Eye, Edit, Trash2, RefreshCw, MapPin
+  ArrowLeftRight,
+  Calendar,
+  Download,
+  FileText,
+  Home,
+  Info,
+  Loader2,
+  Package,
+  Plus,
+  Search,
+  StickyNote,
+  Trash2,
+  Warehouse,
 } from 'lucide-react';
-import { stockService, StockMovement } from '../../api/stock/routes';
-import { supplierService, Supplier } from '../../api/supplier/route';
+import { stockService, type StockMovement } from '../../api/stock/routes';
+import { productService, type Product } from '../../api/product/route';
+import { supplierService, type Supplier } from '../../api/supplier/route';
 import { apiClient } from '@/lib/api-client';
 import { useLocation } from '@/lib/location-context';
+import { effectiveLocationId } from '@/lib/location-service';
+import { useCurrency } from '@/lib/currency-context';
+import ProductPickerModal, {
+  type PickerProduct,
+} from '@/components/warehouse/ProductPickerModal';
 
-// ============================================================
-// PRODUCT SEARCH COMPONENT
-// ============================================================
-function ProductSearch({ 
-  onSelect, 
-  selectedProduct,
-  excludeProductId,
+type Direction = 'in' | 'out';
+
+type LineItem = {
+  key: string;
+  product: Product;
+  qty: string;
+  unit: string;
+  rate: string;
+};
+
+function pid(p: { id?: string; _id?: string } | null | undefined) {
+  return p?.id || p?._id || '';
+}
+
+function nextReference(direction: Direction) {
+  const y = new Date().getFullYear();
+  const n = String(Math.floor(100000 + Math.random() * 900000)).slice(0, 6);
+  return `${direction === 'in' ? 'SI' : 'SO'}-${y}-${n}`;
+}
+
+function toProduct(raw: PickerProduct | Product): Product {
+  return {
+    ...(raw as Product),
+    id: pid(raw),
+    _id: pid(raw),
+    name: raw.name,
+    sku: raw.sku,
+    currentStock: Number(raw.currentStock ?? raw.locationStock ?? 0),
+    costPrice: Number((raw as Product).costPrice ?? (raw as PickerProduct).averageCost ?? 0),
+    stockUnitName: raw.stockUnitName || (raw as Product).stockUnit || 'Pcs',
+  } as Product;
+}
+
+function ItemSearch({
   locationId,
-  mode = 'all',
-}: { 
-  onSelect: (product: any) => void;
-  selectedProduct: any | null;
-  excludeProductId?: string;
+  mode,
+  excludeIds,
+  onSelect,
+}: {
   locationId?: string;
-  /** stock-in: company catalog with location qty; stock-out: only this location */
-  mode?: 'all' | 'stock-in' | 'stock-out';
+  mode: Direction;
+  excludeIds: string[];
+  onSelect: (p: Product) => void;
 }) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [isOpen, setIsOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState<any[]>([]);
+  const [rows, setRows] = useState<Product[]>([]);
 
-  useEffect(() => {
-    if (selectedProduct) {
-      setSearchTerm(selectedProduct.name);
-    }
-  }, [selectedProduct]);
-
-  useEffect(() => {
-    setResults([]);
-    setIsOpen(false);
-  }, [locationId]);
-
-  const handleSearch = useCallback(async (value: string) => {
-    setSearchTerm(value);
-    if (value.length < 2) {
-      setResults([]);
-      return;
-    }
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        search: value,
-        limit: '10',
-      });
-      if (locationId) {
-        params.set('locationId', locationId);
-        // Stock-in can find company products not yet at this warehouse
-        if (mode === 'stock-in') params.set('scope', 'company');
-      }
-      const response = await apiClient.get(
-        `/api/warehouse/products?${params.toString()}`
-      );
-      if (response.success) {
-        let products = response.data.data || [];
-        if (excludeProductId) {
-          products = products.filter(
-            (p: any) => (p._id || p.id) !== excludeProductId
-          );
-        }
-        if (mode === 'stock-out') {
-          products = products.filter(
-            (p: any) => Number(p.currentStock || p.locationStock || 0) > 0
-          );
-        }
-        setResults(products);
-        setIsOpen(true);
-      }
-    } catch (error) {
-      console.error('Search error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [excludeProductId, locationId, mode]);
-
-  const handleSelect = (product: any) => {
-    setSearchTerm(product.name);
-    setIsOpen(false);
-    onSelect(product);
-  };
-
-  useHardwareBarcodeScanner((code) => {
-    void (async () => {
-      await handleSearch(code);
-      const found = await findProductFromScan(code, locationId);
-      if (found) {
-        handleSelect(found);
+  const search = useCallback(
+    async (value: string) => {
+      setQ(value);
+      if (value.trim().length < 2) {
+        setRows([]);
+        setOpen(false);
         return;
       }
-      const local = matchScannedProduct(results, code);
-      if (local) handleSelect(local);
-    })();
-  });
+      setLoading(true);
+      setOpen(true);
+      try {
+        const loc = effectiveLocationId(locationId);
+        const result = await productService.getProducts({
+          search: value.trim(),
+          limit: 12,
+          locationId: loc || undefined,
+          scope: mode === 'in' ? 'company' : undefined,
+        });
+        const list = (Array.isArray(result.data) ? result.data : []).filter(
+          (p) => !excludeIds.includes(pid(p))
+        );
+        setRows(list);
+      } catch {
+        setRows([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [excludeIds, locationId, mode]
+  );
 
   return (
-    <div className="relative">
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-        <input
-          type="text"
-          placeholder={
-            locationId
-              ? 'Scan barcode or search at this warehouse...'
-              : 'Scan barcode or search by name / SKU...'
-          }
-          value={searchTerm}
-          onChange={(e) => handleSearch(e.target.value)}
-          onFocus={() => searchTerm.length >= 2 && setIsOpen(true)}
-          className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-        />
-        {loading && (
-          <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 animate-spin" />
-        )}
-      </div>
-
-      {isOpen && searchTerm.length >= 2 && results.length > 0 && (
-        <div className="absolute z-50 w-full mt-1 bg-white rounded-xl shadow-lg border border-gray-200 max-h-60 overflow-y-auto">
-          {results.map((product) => (
-            <button
-              key={product._id || product.id}
-              type="button"
-              onClick={() => handleSelect(product)}
-              className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50 border-b border-gray-50 last:border-0 transition-colors text-left"
-            >
-              <div>
-                <p className="text-sm font-medium text-gray-800">{product.name}</p>
-                <div className="flex items-center gap-3 mt-0.5">
-                  <span className="text-xs font-mono text-gray-400">{product.sku}</span>
-                  <span className="text-xs text-gray-400">•</span>
-                  <span className="text-xs text-gray-500">{product.categoryName || 'Uncategorized'}</span>
-                </div>
-              </div>
-              <div className="text-right flex-shrink-0">
-                <p className="text-xs font-semibold text-gray-700">
-                  {product.currentStock ?? product.locationStock ?? 0}{' '}
-                  {product.stockUnit || product.stockUnitName || ''}
-                </p>
-                <span className="text-xs text-gray-400">at location</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-      {isOpen && searchTerm.length >= 2 && !loading && results.length === 0 && (
-        <div className="absolute z-50 w-full mt-1 bg-white rounded-xl shadow-lg border border-gray-200 px-4 py-3 text-sm text-gray-400">
-          No products found for this warehouse
+    <div className="relative min-w-[220px]">
+      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+      <input
+        value={q}
+        onChange={(e) => search(e.target.value)}
+        placeholder="Search item / SKU"
+        className="w-full pl-8 pr-8 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+      />
+      {loading && <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 animate-spin text-gray-400" />}
+      {open && (
+        <div className="absolute z-40 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
+          {rows.length === 0 && !loading ? (
+            <p className="px-3 py-3 text-xs text-gray-400">No products found</p>
+          ) : (
+            rows.map((p) => (
+              <button
+                key={pid(p)}
+                type="button"
+                onClick={() => {
+                  onSelect(p);
+                  setQ('');
+                  setOpen(false);
+                }}
+                className="w-full text-left px-3 py-2.5 hover:bg-blue-50 border-b border-gray-50 last:border-0"
+              >
+                <p className="text-sm font-medium text-gray-800">{p.name}</p>
+                <p className="text-[11px] text-gray-400 font-mono">{p.sku}</p>
+              </button>
+            ))
+          )}
         </div>
       )}
     </div>
   );
 }
 
-// ============================================================
-// COMPLETE STOCK IN FORM - FIXED
-// ============================================================
-// COMPLETE STOCK IN FORM - FIXED
-// ============================================================
-function StockInForm({ onSuccess }: { onSuccess: () => void }) {
-  const { selectedLocationId } = useLocation();
-  const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
-  const [stockType, setStockType] = useState<'bulk' | 'box'>('bulk');
-  const [quantity, setQuantity] = useState('');
-  const [boxCount, setBoxCount] = useState('');
-  const [piecesPerBox, setPiecesPerBox] = useState('');
-  const [selectedSupplier, setSelectedSupplier] = useState('');
-  const [stockSourceReason, setStockSourceReason] = useState('opening_stock');
-  const [unitCost, setUnitCost] = useState('');
-  const [bankAccountId, setBankAccountId] = useState('');
-  const [reference, setReference] = useState('');
+export default function StockMovementPage() {
+  const { locations, locationIdForApi } = useLocation();
+  const { formatAmount, code } = useCurrency();
+
+  const [direction, setDirection] = useState<Direction>('in');
+  const [warehouseId, setWarehouseId] = useState('');
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reference, setReference] = useState(() => nextReference('in'));
+  const [purpose, setPurpose] = useState('opening_stock');
   const [notes, setNotes] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [lines, setLines] = useState<LineItem[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [bankAccounts, setBankAccounts] = useState<any[]>([]);
+  const [showHistory, setShowHistory] = useState(true);
+
   const [stockInReasons, setStockInReasons] = useState<
     Array<{ value: string; label: string; requiresSupplier?: boolean; requiresBankAccount?: boolean }>
   >([]);
-  const [loadingSuppliers, setLoadingSuppliers] = useState(false);
+  const [stockOutReasons, setStockOutReasons] = useState<Array<{ value: string; label: string }>>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<any[]>([]);
+  const [supplierId, setSupplierId] = useState('');
+  const [bankAccountId, setBankAccountId] = useState('');
 
-  const selectedReasonMeta = stockInReasons.find((r) => r.value === stockSourceReason);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
 
   useEffect(() => {
-    const loadMeta = async () => {
-      setLoadingSuppliers(true);
+    if (locationIdForApi) setWarehouseId(locationIdForApi);
+  }, [locationIdForApi]);
+
+  useEffect(() => {
+    setReference(nextReference(direction));
+    setPurpose(direction === 'in' ? 'opening_stock' : 'damage_expiry');
+    setLines([]);
+    setError('');
+  }, [direction]);
+
+  useEffect(() => {
+    void (async () => {
       try {
-        const [reasonsRes, supRes, bankRes] = await Promise.all([
+        const [reasons, sup, bank] = await Promise.all([
           stockService.getReasons(),
-          supplierService.getSuppliers({ limit: 100 }),
+          supplierService.getSuppliers({ limit: 200 }),
           apiClient.get('/api/bank-accounts?limit=100&status=Active'),
         ]);
-        setStockInReasons(reasonsRes.stockIn || []);
-        setSuppliers(supRes.data || []);
-        const banks = bankRes.data?.data || [];
+        setStockInReasons(reasons.stockIn || []);
+        setStockOutReasons(reasons.stockOut || []);
+        setSuppliers(sup.data || []);
+        const banks = bank.data?.data || [];
         setBankAccounts(Array.isArray(banks) ? banks : []);
       } catch (e) {
-        console.error('Failed to load stock in metadata:', e);
-      } finally {
-        setLoadingSuppliers(false);
+        console.error(e);
       }
-    };
-    loadMeta();
+    })();
   }, []);
 
-  useEffect(() => {
-    if (selectedProduct?.costPrice != null && !unitCost) {
-      setUnitCost(String(selectedProduct.costPrice));
-    }
-  }, [selectedProduct, unitCost]);
-
-  const totalPieces = stockType === 'box' && boxCount && piecesPerBox
-    ? parseInt(boxCount) * parseInt(piecesPerBox)
-    : 0;
-
-  // ─── COMPLETE HANDLE SUBMIT ──────────────────────────────────
-  const handleSubmit = async () => {
-    // ✅ Debug: Log selected product
-    console.log('🔍 Selected Product:', selectedProduct);
-    console.log('🔍 Product ID:', selectedProduct?._id || selectedProduct?.id);
-    
-    // ✅ Validation with proper error messages
-    if (!selectedProduct) {
-      setError('Please select a product');
-      return;
-    }
-    
-    // ✅ Get the product ID properly (handle both _id and id)
-    const productId = selectedProduct._id || selectedProduct.id;
-    if (!productId) {
-      setError('Product ID not found. Please re-select the product.');
-      return;
-    }
-    
-    if (stockType === 'bulk' && !quantity) {
-      setError('Please enter quantity');
-      return;
-    }
-    
-    if (stockType === 'box' && (!boxCount || !piecesPerBox)) {
-      setError('Please enter both box count and pieces per box');
-      return;
-    }
-    
-    if (selectedReasonMeta?.requiresSupplier && !selectedSupplier) {
-      setError('Supplier is required for this stock source');
-      return;
-    }
-    if (selectedReasonMeta?.requiresBankAccount && !bankAccountId) {
-      setError('Bank account is required for cash / bank purchase');
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-
+  const fetchHistory = useCallback(async () => {
+    setHistoryLoading(true);
     try {
-      const selectedSupplierObj = suppliers.find(s => (s._id || s.id) === selectedSupplier);
-      
-      const payload: any = {
-        productId: productId,
-        stockType: stockType,
-        quantity: stockType === 'box' ? parseFloat(boxCount) : parseFloat(quantity),
-        stockSourceReason,
-        unitCost: unitCost ? parseFloat(unitCost) : undefined,
-        supplierName: selectedSupplierObj?.name || undefined,
-        reference: reference || '',
-        notes: notes || '',
-        locationId: selectedLocationId || undefined,
-      };
-
-      if (selectedSupplier && selectedSupplierObj) {
-        payload.supplierId = selectedSupplierObj._id || selectedSupplierObj.id;
-      }
-      if (bankAccountId) payload.bankAccountId = bankAccountId;
-
-      if (stockType === 'box') {
-        payload.boxCount = parseInt(boxCount);
-        payload.piecesPerBox = parseInt(piecesPerBox);
-      }
-
-      console.log('📦 Stock In Payload:', JSON.stringify(payload, null, 2));
-
-      const response = await stockService.addStock(payload);
-      const je = (response as any)?.journalEntry;
-      alert(
-        je
-          ? `Stock added & posted to accounting (JE ${je.entryNumber})`
-          : 'Stock added successfully!'
-      );
-      
-      // Reset form
-      setQuantity('');
-      setBoxCount('');
-      setPiecesPerBox('');
-      setSelectedSupplier('');
-      setReference('');
-      setNotes('');
-      setSelectedProduct(null);
-      onSuccess();
-    } catch (err: any) {
-      console.error('❌ Stock In error:', err);
-      setError(err.message || 'Failed to add stock');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-      <div className="flex items-center gap-2 mb-6">
-        <Truck className="w-5 h-5 text-green-600" />
-        <h3 className="text-lg font-bold text-gray-800">Stock In</h3>
-        <span className="text-xs text-gray-400 ml-2">Receive inventory</span>
-      </div>
-
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm flex items-center gap-2">
-          <AlertCircle className="w-4 h-4" />
-          {error}
-        </div>
-      )}
-
-      <div className="mb-6">
-        <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-          Select Product *
-        </label>
-        <ProductSearch 
-          onSelect={(product) => {
-            console.log('✅ Product selected:', product);
-            setSelectedProduct(product);
-          }} 
-          selectedProduct={selectedProduct}
-          locationId={selectedLocationId}
-          mode="stock-in"
-        />
-        {selectedProduct && (
-          <div className="mt-2 text-xs text-gray-500">
-            Selected: <span className="font-semibold text-gray-700">{selectedProduct.name}</span>
-            {' '}(ID: <span className="font-mono">{selectedProduct._id || selectedProduct.id}</span>)
-          </div>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 mb-6">
-        <button
-          onClick={() => setStockType('bulk')}
-          className={`p-4 rounded-xl border-2 text-left transition-all ${
-            stockType === 'bulk'
-              ? 'border-[#014582] bg-[#014582]/5'
-              : 'border-gray-200 hover:border-gray-300'
-          }`}
-        >
-          <div className="flex items-center gap-2 mb-1">
-            <BarChart3 className={`w-4 h-4 ${stockType === 'bulk' ? 'text-[#014582]' : 'text-gray-400'}`} />
-            <span className="text-sm font-semibold text-gray-800">Bulk Quantity</span>
-          </div>
-          <p className="text-xs text-gray-500">Add stock as simple quantity</p>
-        </button>
-
-        <button
-          onClick={() => setStockType('box')}
-          className={`p-4 rounded-xl border-2 text-left transition-all ${
-            stockType === 'box'
-              ? 'border-[#014582] bg-[#014582]/5'
-              : 'border-gray-200 hover:border-gray-300'
-          }`}
-        >
-          <div className="flex items-center gap-2 mb-1">
-            <Box className={`w-4 h-4 ${stockType === 'box' ? 'text-[#014582]' : 'text-gray-400'}`} />
-            <span className="text-sm font-semibold text-gray-800">Box / Case</span>
-          </div>
-          <p className="text-xs text-gray-500">Add stock with box & piece tracking</p>
-        </button>
-      </div>
-
-      {stockType === 'bulk' ? (
-        <div className="mb-4">
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Quantity *
-            {selectedProduct?.stockUnitName || selectedProduct?.stockUnit ? (
-              <span className="ml-2 text-xs font-normal text-[#014582] bg-blue-50 px-2 py-0.5 rounded-full">
-                {selectedProduct.stockUnitName || selectedProduct.stockUnit}
-              </span>
-            ) : null}
-          </label>
-          <div className="relative">
-            <Package className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="number"
-              step="any"
-              min="0"
-              placeholder="Enter quantity (decimals allowed)..."
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-4 mb-4">
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-              Number of Boxes *
-            </label>
-            <input
-              type="number"
-              placeholder="e.g., 50"
-              value={boxCount}
-              onChange={(e) => setBoxCount(e.target.value)}
-              className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-              Pieces per Box *
-            </label>
-            <input
-              type="number"
-              placeholder="e.g., 12"
-              value={piecesPerBox}
-              onChange={(e) => setPiecesPerBox(e.target.value)}
-              className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-            />
-          </div>
-        </div>
-      )}
-
-      {stockType === 'box' && boxCount && piecesPerBox && (
-        <div className="p-4 bg-green-50 rounded-lg border border-green-100 mb-4">
-          <div className="flex items-center gap-3">
-            <CheckCircle className="w-5 h-5 text-green-600" />
-            <div>
-              <p className="text-sm font-medium text-green-800">Box Conversion Summary</p>
-              <p className="text-sm text-green-700">
-                {boxCount} boxes × {piecesPerBox} pieces = <strong>{totalPieces}</strong> total pieces
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="mb-4 p-3 bg-blue-50 border border-blue-100 rounded-lg text-xs text-blue-800">
-        Choose <strong>why</strong> stock is arriving — accounting posts automatically (Dr Inventory).
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Stock Source *
-          </label>
-          <select
-            value={stockSourceReason}
-            onChange={(e) => setStockSourceReason(e.target.value)}
-            className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm bg-gray-50"
-          >
-            {stockInReasons.map((r) => (
-              <option key={r.value} value={r.value}>{r.label}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Unit Cost *
-          </label>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={unitCost}
-            onChange={(e) => setUnitCost(e.target.value)}
-            placeholder="Cost per unit"
-            className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm bg-gray-50"
-          />
-        </div>
-      </div>
-
-      {selectedReasonMeta?.requiresBankAccount && (
-        <div className="mb-4">
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Pay From Bank Account *
-          </label>
-          <select
-            value={bankAccountId}
-            onChange={(e) => setBankAccountId(e.target.value)}
-            className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm bg-gray-50"
-          >
-            <option value="">Select bank account...</option>
-            {bankAccounts.map((b: any) => (
-              <option key={b.id || b._id} value={b.id || b._id}>
-                {b.accountName} — {b.bankName}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {/* ✅ COMPLETE SUPPLIER DROPDOWN - FIXED */}
-      <div className="mb-4">
-        <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-          Supplier{selectedReasonMeta?.requiresSupplier ? ' *' : ''}
-        </label>
-        <div className="relative">
-          <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <select
-            value={selectedSupplier}
-            onChange={(e) => setSelectedSupplier(e.target.value)}
-            className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50 appearance-none"
-            disabled={loadingSuppliers}
-          >
-            <option value="">Select supplier...</option>
-            {suppliers.map((supplier) => (
-              <option key={supplier._id || supplier.id} value={supplier._id || supplier.id}>
-                {supplier.name} {supplier.companyName ? `(${supplier.companyName})` : ''}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-          {loadingSuppliers && (
-            <Loader2 className="absolute right-8 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 animate-spin" />
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 mb-4">
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Reference #
-          </label>
-          <div className="relative">
-            <FileText className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="PO # or Invoice #"
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-            />
-          </div>
-        </div>
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Notes
-          </label>
-          <input
-            type="text"
-            placeholder="Additional notes..."
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-          />
-        </div>
-      </div>
-
-      <button
-        onClick={handleSubmit}
-        disabled={loading || !selectedProduct}
-        className="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-semibold transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {loading ? (
-          <Loader2 className="w-4 h-4 animate-spin" />
-        ) : (
-          <>
-            <TrendingUp className="w-4 h-4" />
-            Confirm Stock In
-          </>
-        )}
-      </button>
-    </div>
-  );
-}// ============================================================
-// STOCK OUT FORM - COMPLETE
-// ============================================================
-function StockOutForm({ onSuccess }: { onSuccess: () => void }) {
-  const { selectedLocationId } = useLocation();
-  const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
-  const [quantity, setQuantity] = useState('');
-  const [customer, setCustomer] = useState('');
-  const [stockOutReason, setStockOutReason] = useState('damage_expiry');
-  const [stockOutReasons, setStockOutReasons] = useState<Array<{ value: string; label: string }>>([]);
-  const [reference, setReference] = useState('');
-  const [notes, setNotes] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    stockService.getReasons().then((r) => {
-      setStockOutReasons(r.stockOut || []);
-      if (r.stockOut?.[0]) setStockOutReason(r.stockOut[0].value);
-    }).catch(console.error);
-  }, []);
-
-  const handleSubmit = async () => {
-    if (!selectedProduct) {
-      setError('Please select a product');
-      return;
-    }
-    if (!quantity || parseInt(quantity) <= 0) {
-      setError('Please enter a valid quantity');
-      return;
-    }
-    if (parseInt(quantity) > selectedProduct.currentStock) {
-      setError(`Insufficient stock. Available: ${selectedProduct.currentStock}`);
-      return;
-    }
-    if (!stockOutReason) {
-      setError('Please select a stock out reason');
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-
-    try {
-      const productId = selectedProduct._id || selectedProduct.id;
-      await stockService.removeStock({
-        productId,
-        quantity: parseFloat(quantity),
-        stockOutReason,
-        customerName: customer || 'Walk-in Customer',
-        reference: reference || '',
-        notes: notes || '',
-        locationId: selectedLocationId || undefined,
+      const res = await stockService.getMovements({
+        limit: 80,
+        locationId: effectiveLocationId(warehouseId) || undefined,
       });
-
-      alert('Stock out confirmed & posted to accounting!');
-      setQuantity('');
-      setCustomer('');
-      setReference('');
-      setNotes('');
-      setSelectedProduct(null);
-      onSuccess();
-    } catch (err: any) {
-      setError(err.message || 'Failed to remove stock');
+      setMovements(res.data || []);
+    } catch (e) {
+      console.error(e);
     } finally {
-      setLoading(false);
+      setHistoryLoading(false);
+    }
+  }, [warehouseId]);
+
+  useEffect(() => {
+    void fetchHistory();
+  }, [fetchHistory]);
+
+  const purposeMeta = stockInReasons.find((r) => r.value === purpose);
+  const excludeIds = useMemo(() => lines.map((l) => pid(l.product)).filter(Boolean), [lines]);
+
+  const addProduct = (raw: PickerProduct | Product) => {
+    const product = toProduct(raw);
+    const id = pid(product);
+    if (!id) return;
+    if (lines.some((l) => pid(l.product) === id)) {
+      toast.error('Item already added');
+      return;
+    }
+    if (product.trackInventory === false) {
+      toast.error('This product does not track inventory');
+      return;
+    }
+    setLines((prev) => [
+      ...prev,
+      {
+        key: `${id}-${Date.now()}`,
+        product,
+        qty: '',
+        unit: product.stockUnitName || product.stockUnit || 'Pcs',
+        rate: product.costPrice ? String(product.costPrice) : '',
+      },
+    ]);
+    setError('');
+  };
+
+  const updateLine = (key: string, patch: Partial<LineItem>) => {
+    setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  };
+
+  const totals = useMemo(() => {
+    const value = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0);
+    return { count: lines.length, value };
+  }, [lines]);
+
+  const warehouseName = (id: string) =>
+    locations.find((l) => l.id === id)?.name || '—';
+
+  const recentDocs = useMemo(() => {
+    const map = new Map<
+      string,
+      { date: string; reference: string; type: string; warehouse: string; user: string }
+    >();
+    for (const m of movements) {
+      const day = (m.movementDate || m.createdAt || '').slice(0, 10);
+      const ref = m.reference || m.productName || (m as any).id || m._id;
+      const key = `${m.type}-${ref}-${day}`;
+      if (!map.has(key)) {
+        const creator = (m as any).creator;
+        const user =
+          m.createdBy?.name ||
+          (creator
+            ? `${creator.firstName || ''} ${creator.lastName || ''}`.trim()
+            : '') ||
+          '—';
+        map.set(key, {
+          date: day,
+          reference: m.reference || '—',
+          type: m.type,
+          warehouse: warehouseName(m.locationId || ''),
+          user,
+        });
+      }
+    }
+    return Array.from(map.values()).slice(0, 8);
+  }, [movements, locations]);
+
+  const monthStats = useMemo(() => {
+    const now = new Date();
+    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    let inn = 0;
+    let out = 0;
+    const days = Array.from({ length: 7 }, () => 0);
+    for (const m of movements) {
+      const d = m.movementDate || m.createdAt || '';
+      const val = Number(m.totalValue ?? Number(m.quantity || 0) * Number(m.unitCost || 0));
+      if (d.startsWith(ym)) {
+        if (m.type === 'stock_in') inn += val || Number(m.quantity || 0);
+        else out += val || Number(m.quantity || 0);
+      }
+      const diff = Math.round((now.getTime() - new Date(d).getTime()) / 86400000);
+      if (diff >= 0 && diff < 7) days[6 - diff] += val || Number(m.quantity || 0);
+    }
+    return { inn, out, days };
+  }, [movements]);
+
+  const save = async () => {
+    if (!date) {
+      setError('Date is required');
+      return;
+    }
+    if (!reference.trim()) {
+      setError('Reference No. is required');
+      return;
+    }
+    if (!purpose) {
+      setError('Purpose is required');
+      return;
+    }
+    if (!lines.length) {
+      setError('Add at least one item');
+      return;
+    }
+    if (direction === 'in' && purposeMeta?.requiresSupplier && !supplierId) {
+      setError('Supplier is required for this purpose');
+      return;
+    }
+    if (direction === 'in' && purposeMeta?.requiresBankAccount && !bankAccountId) {
+      setError('Bank account is required for this purpose');
+      return;
+    }
+    for (const line of lines) {
+      if (!(Number(line.qty) > 0)) {
+        setError(`Enter quantity for ${line.product.name}`);
+        return;
+      }
+      if (direction === 'out' && Number(line.qty) > Number(line.product.currentStock || 0)) {
+        setError(`Insufficient stock for ${line.product.name}`);
+        return;
+      }
+    }
+
+    setSaving(true);
+    setError('');
+    const loc = effectiveLocationId(warehouseId) || undefined;
+    const supplier = suppliers.find((s) => pid(s as any) === supplierId);
+    const failures: string[] = [];
+    let ok = 0;
+
+    try {
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        try {
+          if (direction === 'in') {
+            await stockService.addStock({
+              productId: pid(line.product),
+              stockType: 'bulk',
+              quantity: Number(line.qty),
+              unitName: line.unit,
+              unitCost: line.rate ? Number(line.rate) : undefined,
+              stockSourceReason: purpose,
+              supplierId: supplierId || undefined,
+              supplierName: supplier?.name,
+              bankAccountId: bankAccountId || undefined,
+              reference: reference.trim(),
+              notes: notes || undefined,
+              locationId: loc,
+              movementDate: date,
+              idempotencyKey: `${reference.trim()}-${pid(line.product)}-${i}`,
+            });
+          } else {
+            await stockService.removeStock({
+              productId: pid(line.product),
+              quantity: Number(line.qty),
+              stockOutReason: purpose,
+              reference: reference.trim(),
+              notes: notes || undefined,
+              unitCost: line.rate ? Number(line.rate) : undefined,
+              locationId: loc,
+              movementDate: date,
+            });
+          }
+          ok += 1;
+        } catch (e: any) {
+          failures.push(`${line.product.name}: ${e.message || 'Failed'}`);
+        }
+      }
+
+      if (failures.length) {
+        const msg = `${ok} saved, ${failures.length} failed. ${failures[0]}`;
+        setError(msg);
+        toast.error(msg);
+      } else {
+        toast.success(direction === 'in' ? 'Stock entry saved' : 'Stock out saved');
+        setLines([]);
+        setNotes('');
+        setReference(nextReference(direction));
+        void fetchHistory();
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
+  const field =
+    'w-full h-11 pl-9 pr-3 border border-gray-200 rounded-xl text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-400';
+
+  const maxDay = Math.max(...monthStats.days, 1);
+  const spark = monthStats.days
+    .map((v, i) => `${(i / 6) * 220},${48 - (v / maxDay) * 36}`)
+    .join(' ');
+
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-      <div className="flex items-center gap-2 mb-6">
-        <Truck className="w-5 h-5 text-red-600" />
-        <h3 className="text-lg font-bold text-gray-800">Stock Out</h3>
-        <span className="text-xs text-gray-400 ml-2">Dispatch inventory</span>
-      </div>
-
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm flex items-center gap-2">
-          <AlertCircle className="w-4 h-4" />
-          {error}
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+            <ArrowLeftRight className="w-6 h-6 text-blue-600" />
+            Stock In / Stock Out
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Add stock manually when stock is already available or record stock movements
+          </p>
         </div>
-      )}
-
-      <div className="mb-6">
-        <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-          Select Product *
-        </label>
-        <ProductSearch 
-          onSelect={setSelectedProduct} 
-          selectedProduct={selectedProduct}
-          locationId={selectedLocationId}
-          mode="stock-out"
-        />
+        <button
+          type="button"
+          onClick={() => {
+            setShowHistory(true);
+            document.getElementById('recent-stock-entries')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-blue-200 text-sm font-medium text-blue-700 bg-white hover:bg-blue-50"
+        >
+          <Download className="w-4 h-4" />
+          View Stock Movements
+        </button>
       </div>
 
-      <div className="mb-4">
-        <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-          Quantity *
-        </label>
-        <div className="relative">
-          <Minus className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            type="number"
-            placeholder="Enter quantity..."
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-          />
-        </div>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setDirection('in')}
+          className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold ${
+            direction === 'in' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
+          }`}
+        >
+          ↓ Stock In
+        </button>
+        <button
+          type="button"
+          onClick={() => setDirection('out')}
+          className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold ${
+            direction === 'out' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
+          }`}
+        >
+          ↑ Stock Out
+        </button>
       </div>
 
-      {selectedProduct && quantity && parseInt(quantity) > 0 && (
-        <div className="p-4 bg-yellow-50 rounded-lg border border-yellow-100 mb-4">
-          <div className="flex items-center gap-3">
-            <AlertCircle className="w-5 h-5 text-yellow-600" />
-            <div>
-              <p className="text-sm font-medium text-yellow-800">Stock After Dispatch</p>
-              <p className="text-sm text-yellow-700">
-                {selectedProduct.currentStock - parseInt(quantity)} {selectedProduct.stockUnit} remaining
-              </p>
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Warehouse</label>
+            <div className="relative">
+              <Home className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className={field}>
+                <option value="">Optional — default warehouse</option>
+                {locations.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Date *</label>
+            <div className="relative">
+              <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Reference No. *</label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-medium">#</span>
+              <input value={reference} onChange={(e) => setReference(e.target.value)} className={field} />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5 flex items-center gap-1">
+              Purpose <Info className="w-3 h-3 text-slate-400" />
+            </label>
+            <div className="relative">
+              <Warehouse className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <select value={purpose} onChange={(e) => setPurpose(e.target.value)} className={field}>
+                {(direction === 'in' ? stockInReasons : stockOutReasons).map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.value === 'opening_stock' ? 'Stock Entry' : r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Notes (Optional)</label>
+            <div className="relative">
+              <StickyNote className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Initial stock entry"
+                className={field}
+              />
             </div>
           </div>
         </div>
-      )}
 
-      <div className="grid grid-cols-2 gap-4 mb-4">
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Customer
-          </label>
-          <div className="relative">
-            <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Customer name..."
-              value={customer}
-              onChange={(e) => setCustomer(e.target.value)}
-              className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-            />
+        {direction === 'in' && (purposeMeta?.requiresSupplier || purposeMeta?.requiresBankAccount) && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {purposeMeta?.requiresSupplier && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Supplier *</label>
+                <select
+                  value={supplierId}
+                  onChange={(e) => setSupplierId(e.target.value)}
+                  className="w-full h-11 px-3 border border-gray-200 rounded-xl text-sm bg-white"
+                >
+                  <option value="">Select supplier…</option>
+                  {suppliers.map((s) => (
+                    <option key={pid(s as any)} value={pid(s as any)}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {purposeMeta?.requiresBankAccount && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Bank account *</label>
+                <select
+                  value={bankAccountId}
+                  onChange={(e) => setBankAccountId(e.target.value)}
+                  className="w-full h-11 px-3 border border-gray-200 rounded-xl text-sm bg-white"
+                >
+                  <option value="">Select bank…</option>
+                  {bankAccounts.map((b: any) => (
+                    <option key={b.id || b._id} value={b.id || b._id}>
+                      {b.accountName} — {b.bankName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
-        </div>
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Stock Out Reason *
-          </label>
-          <select
-            value={stockOutReason}
-            onChange={(e) => setStockOutReason(e.target.value)}
-            className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm bg-gray-50"
-          >
-            {stockOutReasons.map((r) => (
-              <option key={r.value} value={r.value}>{r.label}</option>
-            ))}
-          </select>
-          <p className="text-xs text-gray-500 mt-1">Posts Dr expense / Cr Inventory automatically</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 mb-4">
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Reference #
-          </label>
-          <input
-            type="text"
-            placeholder="SO # or Invoice #"
-            value={reference}
-            onChange={(e) => setReference(e.target.value)}
-            className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-            Notes
-          </label>
-          <input
-            type="text"
-            placeholder="Additional notes..."
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-          />
-        </div>
-      </div>
-
-      <button
-        onClick={handleSubmit}
-        disabled={loading || !selectedProduct || !quantity}
-        className="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {loading ? (
-          <Loader2 className="w-4 h-4 animate-spin" />
-        ) : (
-          <>
-            <TrendingDown className="w-4 h-4" />
-            Confirm Stock Out
-          </>
         )}
-      </button>
-    </div>
-  );
-}
 
-// ============================================================
-// STOCK MOVEMENT HISTORY TABLE
-// ============================================================
-function StockHistory({ movements, loading, onRefresh }: { 
-  movements: StockMovement[]; 
-  loading: boolean;
-  onRefresh: () => void;
-}) {
-  const [filterType, setFilterType] = useState<'all' | 'in' | 'out'>('all');
-  const [search, setSearch] = useState('');
+        {error && (
+          <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2">{error}</div>
+        )}
 
-  const filteredMovements = movements.filter(m => {
-    const matchSearch = m.productName.toLowerCase().includes(search.toLowerCase()) ||
-                        (m.reference || '').toLowerCase().includes(search.toLowerCase());
-    const matchType = filterType === 'all' ? true : 
-                      filterType === 'in' ? m.type === 'stock_in' : m.type === 'stock_out';
-    return matchSearch && matchType;
-  });
-
-  const getStatusColor = (status: string) => {
-    switch(status) {
-      case 'Completed': return 'bg-green-100 text-green-700';
-      case 'Pending': return 'bg-orange-100 text-orange-700';
-      case 'Cancelled': return 'bg-red-100 text-red-700';
-      default: return 'bg-gray-100 text-gray-700';
-    }
-  };
-
-  const getBoxDetails = (movement: StockMovement) => {
-    if (movement.stockType === 'box' && movement.stockDetails) {
-      const { boxCount, piecesPerBox, totalPieces } = movement.stockDetails;
-      return `${boxCount || 0} boxes × ${piecesPerBox || 0} pcs = ${totalPieces || 0} total`;
-    }
-    return null;
-  };
-
-  return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-      <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between flex-wrap gap-3">
-        <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-          <Layers className="w-5 h-5 text-[#014582]" />
-          Stock Movement History
-          <span className="text-xs font-normal text-gray-400 ml-2">
-            ({movements.length} records)
-          </span>
-        </h3>
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-8 pr-3 py-1.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none w-36"
-            />
-          </div>
-          <div className="flex gap-1 border border-gray-200 rounded-lg p-0.5">
-            {(['all', 'in', 'out'] as const).map((type) => (
-              <button
-                key={type}
-                onClick={() => setFilterType(type)}
-                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                  filterType === type
-                    ? type === 'in' ? 'bg-green-100 text-green-700' :
-                      type === 'out' ? 'bg-red-100 text-red-700' :
-                      'bg-[#014582] text-white'
-                    : 'text-gray-500 hover:bg-gray-50'
-                }`}
-              >
-                {type === 'all' ? 'All' : type === 'in' ? 'Stock In' : 'Stock Out'}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={onRefresh}
-            className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-all"
-            title="Refresh"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="p-12 text-center">
-          <Loader2 className="w-8 h-8 mx-auto text-[#014582] animate-spin" />
-          <p className="mt-2 text-gray-500">Loading movements...</p>
-        </div>
-      ) : filteredMovements.length === 0 ? (
-        <div className="p-12 text-center text-gray-400">
-          <Layers className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-          <p className="text-lg font-medium text-gray-500">No stock movements found</p>
-          <p className="text-sm text-gray-400">Start by adding stock using the form</p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-xl border border-gray-100">
+          <table className="w-full text-sm min-w-[860px]">
             <thead>
-              <tr className="bg-gray-50 border-b border-gray-100">
-                <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Product</th>
-                <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Type</th>
-                <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Qty</th>
-                <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Box Details</th>
-                <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
-                <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Reference</th>
-                <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
+              <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
+                <th className="text-left font-semibold px-4 py-3 w-10">#</th>
+                <th className="text-left font-semibold px-4 py-3">Item</th>
+                <th className="text-left font-semibold px-4 py-3">Available Stock</th>
+                <th className="text-left font-semibold px-4 py-3">Qty *</th>
+                <th className="text-left font-semibold px-4 py-3">Unit</th>
+                <th className="text-left font-semibold px-4 py-3">Rate (Optional)</th>
+                <th className="text-right font-semibold px-4 py-3">Total</th>
+                <th className="text-center font-semibold px-4 py-3">Action</th>
               </tr>
             </thead>
             <tbody>
-              {filteredMovements.map((movement) => (
-                <tr key={movement._id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                  <td className="px-6 py-3">
-                    <div>
-                      <p className="font-medium text-gray-800">{movement.productName}</p>
-                      <p className="text-xs text-gray-400">
-                        {movement.previousStock} → {movement.newStock}
-                      </p>
+              {lines.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6">
+                    <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                      <ItemSearch
+                        locationId={warehouseId}
+                        mode={direction}
+                        excludeIds={excludeIds}
+                        onSelect={addProduct}
+                      />
+                      <span className="text-xs text-slate-400">or</span>
+                      <button
+                        type="button"
+                        onClick={() => setPickerOpen(true)}
+                        className="text-sm text-blue-600 font-medium hover:underline"
+                      >
+                        browse catalog
+                      </button>
                     </div>
                   </td>
-                  <td className="px-6 py-3">
-                    <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
-                      movement.type === 'stock_in' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                    }`}>
-                      {movement.type === 'stock_in' ? 'Stock In' : 'Stock Out'}
-                    </span>
-                  </td>
-                  <td className="px-6 py-3 font-semibold text-gray-700">
-                    {movement.quantity}
-                  </td>
-                  <td className="px-6 py-3 text-gray-600">
-                    {getBoxDetails(movement) ? (
-                      <span className="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded">
-                        {getBoxDetails(movement)}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-gray-400">—</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-3">
-                    <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${getStatusColor(movement.status)}`}>
-                      {movement.status}
-                    </span>
-                  </td>
-                  <td className="px-6 py-3 text-gray-500 text-xs">
-                    {movement.reference || '-'}
-                  </td>
-                  <td className="px-6 py-3 text-gray-500 text-xs">
-                    {movement.createdAt ? new Date(movement.createdAt).toLocaleDateString() : '-'}
-                  </td>
                 </tr>
-              ))}
+              )}
+              {lines.map((line, idx) => {
+                const avail = Number(line.product.currentStock ?? line.product.locationStock ?? 0);
+                const total = (Number(line.qty) || 0) * (Number(line.rate) || 0);
+                const units = Array.from(
+                  new Set(
+                    [
+                      line.product.stockUnitName,
+                      line.product.stockUnit,
+                      line.product.purchaseUnitName,
+                      'Pcs',
+                      'Box',
+                      'Kg',
+                      'Ltr',
+                    ].filter(Boolean) as string[]
+                  )
+                );
+                return (
+                  <tr key={line.key} className="border-t border-gray-100">
+                    <td className="px-4 py-3 text-slate-500">{idx + 1}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden">
+                          {line.product.mainImage ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={line.product.mainImage} alt="" className="w-full h-full object-cover" />
+                          ) : (
+                            <Package className="w-5 h-5 text-slate-400" />
+                          )}
+                        </div>
+                        <div>
+                          <p className="font-semibold text-slate-800">{line.product.name}</p>
+                          <p className="text-xs text-slate-400">SKU: {line.product.sku}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex min-w-[2.5rem] justify-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-600 text-sm font-semibold">
+                        {avail}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <input
+                        type="number"
+                        min="0"
+                        step={line.product.allowFractionalQty ? 'any' : '1'}
+                        value={line.qty}
+                        onChange={(e) => updateLine(line.key, { qty: e.target.value })}
+                        className="w-24 h-10 px-3 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </td>
+                    <td className="px-4 py-3">
+                      <select
+                        value={line.unit}
+                        onChange={(e) => updateLine(line.key, { unit: e.target.value })}
+                        className="h-10 px-3 border border-gray-200 rounded-lg text-sm bg-white"
+                      >
+                        {units.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-4 py-3">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={line.rate}
+                        onChange={(e) => updateLine(line.key, { rate: e.target.value })}
+                        className="w-28 h-10 px-3 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold text-slate-800">
+                      {total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
+                        className="inline-flex w-9 h-9 items-center justify-center rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-      )}
-    </div>
-  );
-}
 
-// ============================================================
-// MAIN PAGE
-// ============================================================
-export default function StockMovementPage() {
-  const { selectedLocationId, selectedLocation } = useLocation();
-  const [activeTab, setActiveTab] = useState<'in' | 'out'>('in');
-  const [movements, setMovements] = useState<StockMovement[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  const fetchMovements = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await stockService.getMovements({
-        limit: 50,
-        locationId: selectedLocationId || undefined,
-      });
-      setMovements(response.data || []);
-    } catch (error) {
-      console.error('Failed to fetch movements:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedLocationId]);
-
-  useEffect(() => {
-    fetchMovements();
-  }, [fetchMovements, refreshKey]);
-
-  const handleSuccess = () => {
-    setRefreshKey(prev => prev + 1);
-  };
-
-  return (
-    <div className="space-y-6">
-      {selectedLocation && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-sky-50 border border-sky-100 text-sm text-sky-800">
-          <MapPin className="w-4 h-4 flex-shrink-0" />
-          <span>
-            Stock movements for <strong>{selectedLocation.name}</strong>
-            <span className="text-sky-600 font-mono text-xs ml-1">({selectedLocation.code})</span>
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setPickerOpen(true)}
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-blue-200 text-sm font-semibold text-blue-700 bg-white hover:bg-blue-50"
+          >
+            <Plus className="w-4 h-4" />
+            Add Item
+          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm text-slate-500">
+              Total Items: <strong className="text-slate-800">{totals.count}</strong>
+            </span>
+            <div className="h-11 px-4 rounded-xl bg-blue-50 border border-blue-100 flex items-center gap-2 text-sm">
+              <span className="text-slate-500">Grand Total:</span>
+              <strong className="text-slate-900">
+                {totals.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {code}
+              </strong>
+            </div>
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving}
+              className="inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+              {direction === 'in' ? 'Save Stock Entry' : 'Save Stock Out'}
+            </button>
+          </div>
         </div>
-      )}
-
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link href="/warehouse/dashboard" className="p-2 hover:bg-gray-100 rounded-lg transition-all">
-            <ArrowLeft className="w-5 h-5 text-gray-500" />
-          </Link>
-          <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-            <Layers className="w-6 h-6 text-[#014582]" />
-            Stock Movement
-          </h2>
-        </div>
-        <button
-          onClick={() => window.print()}
-          className="flex items-center gap-2 px-4 py-2 border border-gray-200 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:border-[#014582] transition-all"
-        >
-          <Printer className="w-4 h-4" /> Print
-        </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 bg-white rounded-xl shadow-sm border border-gray-100 p-1.5">
-        <button
-          onClick={() => setActiveTab('in')}
-          className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
-            activeTab === 'in'
-              ? 'bg-green-600 text-white shadow-lg shadow-green-500/25'
-              : 'text-gray-600 hover:bg-gray-50'
-          }`}
-        >
-          <TrendingUp className="w-4 h-4" />
-          Stock In
-        </button>
-        <button
-          onClick={() => setActiveTab('out')}
-          className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
-            activeTab === 'out'
-              ? 'bg-red-600 text-white shadow-lg shadow-red-500/25'
-              : 'text-gray-600 hover:bg-gray-50'
-          }`}
-        >
-          <TrendingDown className="w-4 h-4" />
-          Stock Out
-        </button>
-      </div>
-
-      {/* Forms + History */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-1">
-          {activeTab === 'in' ? (
-            <StockInForm onSuccess={handleSuccess} />
+      <div id="recent-stock-entries" className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 flex items-center justify-between border-b border-gray-100">
+            <h3 className="font-semibold text-slate-800 flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-slate-100 inline-flex items-center justify-center text-xs">⏱</span>
+              Recent Stock Entries
+            </h3>
+            <button type="button" onClick={() => setShowHistory((v) => !v)} className="text-sm text-blue-600 font-medium">
+              View All →
+            </button>
+          </div>
+          {historyLoading ? (
+            <div className="p-10 text-center text-slate-400">
+              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
+              Loading…
+            </div>
           ) : (
-            <StockOutForm onSuccess={handleSuccess} />
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-xs uppercase text-slate-400">
+                    <th className="text-left px-5 py-2 font-semibold">Date</th>
+                    <th className="text-left px-5 py-2 font-semibold">Reference No.</th>
+                    <th className="text-left px-5 py-2 font-semibold">Type</th>
+                    <th className="text-left px-5 py-2 font-semibold">Warehouse</th>
+                    <th className="text-left px-5 py-2 font-semibold">User</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(showHistory ? recentDocs : recentDocs.slice(0, 5)).map((row, i) => (
+                    <tr key={`${row.reference}-${i}`} className="border-t border-gray-50">
+                      <td className="px-5 py-3 text-slate-600">
+                        {row.date ? new Date(row.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                      </td>
+                      <td className="px-5 py-3 font-medium text-slate-800">{row.reference}</td>
+                      <td className="px-5 py-3">
+                        <span
+                          className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                            row.type === 'stock_in' ? 'text-emerald-700 bg-emerald-50' : 'text-red-600 bg-red-50'
+                          }`}
+                        >
+                          {row.type === 'stock_in' ? 'Stock In' : 'Stock Out'}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3 text-slate-600">{row.warehouse}</td>
+                      <td className="px-5 py-3 text-slate-600">{row.user}</td>
+                    </tr>
+                  ))}
+                  {recentDocs.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-5 py-8 text-center text-slate-400">
+                        No stock entries yet
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
 
-        <div className="lg:col-span-2">
-          <StockHistory 
-            movements={movements} 
-            loading={loading} 
-            onRefresh={fetchMovements}
-          />
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+          <h3 className="font-semibold text-slate-800 mb-4">Stock Summary</h3>
+          <div className="grid grid-cols-3 gap-3 mb-4">
+            <div className="rounded-xl border border-gray-100 p-3">
+              <p className="text-[11px] text-slate-500">Total Stock Value</p>
+              <p className="text-lg font-bold text-slate-800 mt-1">
+                {formatAmount(monthStats.inn + Math.max(0, monthStats.inn - monthStats.out), { decimals: 0 })}
+              </p>
+            </div>
+            <div className="rounded-xl border border-gray-100 p-3">
+              <p className="text-[11px] text-slate-500">Total Stock In (This Month)</p>
+              <p className="text-lg font-bold text-emerald-600 mt-1">{formatAmount(monthStats.inn, { decimals: 0 })}</p>
+            </div>
+            <div className="rounded-xl border border-red-50 p-3">
+              <p className="text-[11px] text-slate-500">Total Stock Out (This Month)</p>
+              <p className="text-lg font-bold text-red-500 mt-1">{formatAmount(monthStats.out, { decimals: 0 })}</p>
+            </div>
+          </div>
+          <svg viewBox="0 0 220 56" className="w-full h-16 text-blue-500">
+            <polyline fill="none" stroke="currentColor" strokeWidth="2.5" points={spark} />
+          </svg>
         </div>
       </div>
+
+      <ProductPickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        locationId={effectiveLocationId(warehouseId) || undefined}
+        scope={direction === 'in' ? 'company' : 'location'}
+        excludeProductIds={excludeIds}
+        title="Add item"
+        onSelect={(p) => addProduct(p)}
+      />
     </div>
   );
 }
+
 export { StockMovementPage };

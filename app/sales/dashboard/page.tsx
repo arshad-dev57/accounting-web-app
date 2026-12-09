@@ -16,11 +16,11 @@ import {
   RotateCcw,
   Plus,
   Loader2,
-  Store,
   FileText,
   Package,
   X,
   Eye,
+  Wallet,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -316,24 +316,21 @@ export function SalesDashboardPage() {
   };
 
   const orders = data?.orders;
-  const pos = data?.pos;
   const invoices = data?.invoices;
   const invoiceTotal = invoices?.stats?.grandTotal ?? invoices?.stats?.revenue ?? 0;
   const collected = invoices?.stats?.paidAmount ?? 0;
   const outstanding = invoices?.stats?.outstanding ?? 0;
   const creditAmount = data?.credits?.creditAmount ?? 0;
-  const posRevenue = pos?.revenue ?? 0;
-  const posCount = pos?.count ?? 0;
-  const combinedRevenue = (orders?.revenue ?? 0) + posRevenue;
+  const salesOrderValue = orders?.revenue ?? 0;
+
+  const isPosLabel = (label: string) => /pos|point\s*of\s*sale/i.test(String(label || ''));
 
   const trendData = useMemo(() => {
     const invoiceTrend = invoices?.trend ?? [];
     const orderTrend = orders?.trend ?? [];
-    const posTrend = pos?.trend ?? [];
     const dates = new Set<string>();
     invoiceTrend.forEach((p) => p.date && dates.add(p.date));
     orderTrend.forEach((p) => p.date && dates.add(p.date));
-    posTrend.forEach((p) => p.date && dates.add(p.date));
     const sorted = Array.from(dates).sort();
 
     if (sorted.length === 0) {
@@ -342,7 +339,6 @@ export function SalesDashboardPage() {
         label: `--`,
         invoices: 0,
         orders: 0,
-        pos: 0,
       }));
     }
 
@@ -350,16 +346,14 @@ export function SalesDashboardPage() {
     return recent.map((d) => {
       const inv = invoiceTrend.find((p) => p.date === d);
       const ord = orderTrend.find((p) => p.date === d);
-      const posRow = posTrend.find((p) => p.date === d);
       return {
         date: d,
         label: formatShortDate(d),
         invoices: toNum(inv?.revenue),
         orders: toNum(ord?.orderRevenue ?? ord?.revenue),
-        pos: toNum(posRow?.revenue),
       };
     });
-  }, [invoices?.trend, orders?.trend, pos?.trend]);
+  }, [invoices?.trend, orders?.trend]);
 
   const statusPie = useMemo(
     () =>
@@ -373,17 +367,28 @@ export function SalesDashboardPage() {
     [orders?.byStatus]
   );
 
-  const channelPie = useMemo(() => {
-    const items = data?.revenueBreakdown?.items ?? [];
-    if (items.length > 0) {
-      return items.map((i) => ({ name: i.category, value: i.amount }));
-    }
+  const revenueMix = useMemo(() => {
+    const items = (data?.revenueBreakdown?.items ?? [])
+      .filter((i) => !isPosLabel(i.category))
+      .map((i) => ({
+        name: professionalCategoryName(i.category),
+        value: i.amount,
+      }));
+    if (items.length > 0) return items.filter((i) => i.value > 0);
     return [
-      { name: 'POS', value: posRevenue },
-      { name: 'Orders', value: orders?.revenue ?? 0 },
-      { name: 'Invoices', value: invoiceTotal },
+      { name: 'Sales Orders', value: salesOrderValue },
+      { name: 'Sales Invoices', value: invoiceTotal },
+      { name: 'Payments Received', value: collected },
     ].filter((i) => i.value > 0);
-  }, [data?.revenueBreakdown?.items, posRevenue, orders?.revenue, invoiceTotal]);
+  }, [data?.revenueBreakdown?.items, salesOrderValue, invoiceTotal, collected]);
+
+  const recentTransactions = useMemo(
+    () =>
+      (data?.recentActivity ?? []).filter(
+        (a) => !isPosLabel(a.type) && !isPosLabel(a.description)
+      ),
+    [data?.recentActivity]
+  );
 
   const comparisons = [
     {
@@ -433,13 +438,13 @@ export function SalesDashboardPage() {
       )}
 
       <TradePageHeader
-        title="Sales Dashboard"
-        moduleName="Sales Operations"
+        title="Sales Overview"
+        moduleName="Sales"
         icon={<ShoppingCart className="w-5 h-5 text-white" />}
         subtitle={
           isBusy && data
             ? loadingMessage
-            : `POS, orders, invoices and collections · ${periodLabel}${
+            : `Sales orders, invoices, receivables and collections · ${periodLabel}${
                 selectedFiscalYear?.name ? ` · ${selectedFiscalYear.name}` : ''
               }`
         }
@@ -505,36 +510,36 @@ export function SalesDashboardPage() {
           >
             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <TradeStatCard
-                label="POS Revenue"
-                value={formatCurrency(posRevenue)}
-                icon={Store}
-                color={TRADE_COLORS.warning}
-                hint={`${posCount} sales · ${pos?.todayCount ?? 0} today`}
-                href="/sales/orders"
-              />
-              <TradeStatCard
-                label="Order Revenue"
-                value={formatCurrency(orders?.revenue ?? 0)}
+                label="Sales Order Value"
+                value={formatCurrency(salesOrderValue)}
                 icon={ShoppingCart}
                 color={TRADE_COLORS.primary}
                 hint={`${orders?.count ?? 0} orders · ${orders?.todayCount ?? 0} today`}
                 href="/sales/orders"
               />
               <TradeStatCard
-                label="Invoice Total"
+                label="Invoiced Amount"
                 value={formatCurrency(invoiceTotal)}
                 icon={Receipt}
                 color={TRADE_COLORS.success}
-                hint={`${invoices?.stats?.total ?? 0} invoices · ${formatCurrency(outstanding)} due`}
+                hint={`${invoices?.stats?.total ?? 0} invoices`}
                 href="/sales/invoices"
               />
               <TradeStatCard
-                label="Collected"
+                label="Accounts Receivable"
+                value={formatCurrency(outstanding)}
+                icon={Wallet}
+                color={TRADE_COLORS.warning}
+                hint={`Credit notes ${formatCurrency(creditAmount)}`}
+                href="/sales/invoices"
+              />
+              <TradeStatCard
+                label="Payments Received"
                 value={formatCurrency(collected)}
                 icon={DollarSign}
                 color={TRADE_COLORS.accent}
-                hint={`Combined ${formatCurrency(combinedRevenue)} · Credits ${formatCurrency(creditAmount)}`}
-                href="/sales/payments"
+                hint={`Collections for ${periodLabel}`}
+                href="/sales/sales-payment"
               />
             </div>
 
@@ -542,11 +547,11 @@ export function SalesDashboardPage() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2">
                 <TradeCard
-                  title="Sales Channel Revenue Trend"
-                  subtitle="Daily POS vs Orders vs Invoices"
+                  title="Revenue Trend"
+                  subtitle="Sales orders vs sales invoices"
                   action={
                     <span className="text-xs font-semibold text-[#014582] bg-blue-50 px-2.5 py-1 rounded-full border border-blue-100">
-                      Combined {formatCurrency(combinedRevenue)}
+                      Invoiced {formatCurrency(invoiceTotal)}
                     </span>
                   }
                 >
@@ -560,7 +565,7 @@ export function SalesDashboardPage() {
                           <Tooltip
                             formatter={((val: number | string, name: string) => [
                               formatCurrency(Number(val ?? 0)),
-                              name === 'pos' ? 'POS' : name === 'invoices' ? 'Invoices' : 'Orders',
+                              name === 'invoices' ? 'Sales Invoices' : 'Sales Orders',
                             ]) as never}
                             labelFormatter={(_, payload) =>
                               String(payload?.[0]?.payload?.date || '')
@@ -573,20 +578,14 @@ export function SalesDashboardPage() {
                           />
                           <Legend wrapperStyle={{ fontSize: 12, paddingTop: '10px' }} />
                           <Bar
-                            dataKey="pos"
-                            name="POS"
-                            fill={TRADE_COLORS.warning}
-                            radius={[4, 4, 0, 0]}
-                          />
-                          <Bar
                             dataKey="orders"
-                            name="Orders"
+                            name="Sales Orders"
                             fill={TRADE_COLORS.primary}
                             radius={[4, 4, 0, 0]}
                           />
                           <Bar
                             dataKey="invoices"
-                            name="Invoices"
+                            name="Sales Invoices"
                             fill={TRADE_COLORS.accent}
                             radius={[4, 4, 0, 0]}
                           />
@@ -599,10 +598,10 @@ export function SalesDashboardPage() {
 
               <div>
                 <TradeCard
-                  title="Orders by Status"
+                  title="Order Status Distribution"
                   subtitle={
                     statusPie.length === 0
-                      ? `No orders · ${periodLabel}`
+                      ? `No sales orders · ${periodLabel}`
                       : `${statusPie.reduce((s, e) => s + e.value, 0)} orders · ${periodLabel}`
                   }
                 >
@@ -668,7 +667,7 @@ export function SalesDashboardPage() {
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-[#7A8FA6]">
-                          Sales
+                          Net Sales
                         </p>
                         <ChangeBadge percent={card.data?.salesChangePercent ?? 0} />
                       </div>
@@ -690,7 +689,7 @@ export function SalesDashboardPage() {
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-[#7A8FA6]">
-                          Returns
+                          Sales Returns
                         </p>
                         <ChangeBadge percent={card.data?.returnsChangePercent ?? 0} />
                       </div>
@@ -718,11 +717,11 @@ export function SalesDashboardPage() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2">
                 <TradeCard
-                  title="Top Products"
-                  subtitle={`Sales-wise ranking · ${periodLabel}`}
+                  title="Top Selling Products"
+                  subtitle={`By revenue · ${periodLabel}`}
                   action={
                     <span className="text-xs text-[#7A8FA6]">
-                      {data?.topProducts?.length ?? 0} items
+                      {data?.topProducts?.length ?? 0} products
                     </span>
                   }
                 >
@@ -767,8 +766,8 @@ export function SalesDashboardPage() {
 
               <div>
                 <TradeCard
-                  title="Top Customers"
-                  subtitle={`By spend · ${periodLabel}`}
+                  title="Top Customers by Revenue"
+                  subtitle={`Highest billed customers · ${periodLabel}`}
                   action={
                     <button
                       type="button"
@@ -780,7 +779,7 @@ export function SalesDashboardPage() {
                   }
                 >
                   {(data?.topCustomers?.length ?? 0) === 0 ? (
-                    <EmptyState label="No customer sales in this period" />
+                    <EmptyState label="No customer revenue in this period" />
                   ) : (
                     <div className="space-y-2.5">
                       {(data?.topCustomers ?? []).slice(0, 5).map((customer, idx) => (
@@ -815,17 +814,17 @@ export function SalesDashboardPage() {
               </div>
             </div>
 
-            {/* Channel mix + activity */}
+            {/* Revenue composition + recent transactions */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <TradeCard title="Revenue by Channel" subtitle={`Mix for ${periodLabel}`}>
-                {channelPie.length === 0 ? (
-                  <EmptyState label="No channel revenue" />
+              <TradeCard title="Revenue Composition" subtitle={`Document mix · ${periodLabel}`}>
+                {revenueMix.length === 0 ? (
+                  <EmptyState label="No revenue data for this period" />
                 ) : isPageVisible ? (
                   <div className="h-[240px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
-                          data={channelPie}
+                          data={revenueMix}
                           dataKey="value"
                           nameKey="name"
                           cx="50%"
@@ -837,7 +836,7 @@ export function SalesDashboardPage() {
                             `${name} ${((percent || 0) * 100).toFixed(0)}%`
                           }
                         >
-                          {channelPie.map((_, index) => (
+                          {revenueMix.map((_, index) => (
                             <Cell
                               key={`ch-${index}`}
                               fill={PIE_COLORS[index % PIE_COLORS.length]}
@@ -855,12 +854,12 @@ export function SalesDashboardPage() {
                 ) : null}
               </TradeCard>
 
-              <TradeCard title="Recent Activity" subtitle="Latest POS and sales events">
-                {(data?.recentActivity?.length ?? 0) === 0 ? (
-                  <EmptyState label="No recent activity" />
+              <TradeCard title="Recent Transactions" subtitle="Latest sales documents and payments">
+                {recentTransactions.length === 0 ? (
+                  <EmptyState label="No recent transactions" />
                 ) : (
                   <div className="space-y-2.5">
-                    {(data?.recentActivity ?? []).slice(0, 6).map((activity, idx) => {
+                    {recentTransactions.slice(0, 6).map((activity, idx) => {
                       const meta = activityMeta(activity.type);
                       const Icon = meta.icon;
                       return (
@@ -892,40 +891,40 @@ export function SalesDashboardPage() {
               </TradeCard>
             </div>
 
-            <TradeCard title="Quick Actions" subtitle="Jump into common sales tasks">
+            <TradeCard title="Shortcuts" subtitle="Common sales workflows">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <QuickAction
-                  label="New Order"
-                  description="Create sales order"
+                  label="Create Sales Order"
+                  description="New customer order"
                   icon={Plus}
                   color="bg-indigo-50 text-indigo-600"
                   onClick={() => router.push('/sales/orders')}
                 />
                 <QuickAction
-                  label="New Invoice"
-                  description="Issue invoice"
+                  label="Create Sales Invoice"
+                  description="Bill the customer"
                   icon={Receipt}
                   color="bg-emerald-50 text-emerald-600"
                   onClick={() => router.push('/sales/invoices')}
                 />
                 <QuickAction
-                  label="Customers"
-                  description="View customers"
+                  label="Customer Master"
+                  description="Manage customers"
                   icon={Users}
                   color="bg-amber-50 text-amber-600"
                   onClick={() => router.push('/sales/customers')}
                 />
                 <QuickAction
                   label="Sales Reports"
-                  description="Filter & download"
+                  description="Analyse & export"
                   icon={FileText}
                   color="bg-sky-50 text-sky-600"
                   onClick={() => router.push('/sales/reports')}
                 />
                 {canSeeCredits && (
                   <QuickAction
-                    label="Credits"
-                    description="Credit notes"
+                    label="Credit Notes"
+                    description="Issue credit notes"
                     icon={StickyNote}
                     color="bg-violet-50 text-violet-600"
                     onClick={() => router.push('/accounting/credit-notes')}
@@ -959,19 +958,13 @@ function ProductDetailModal({
 }) {
   const channels = [
     {
-      label: 'Orders',
+      label: 'Sales Orders',
       qty: product.orderQty ?? 0,
       revenue: product.orderRevenue ?? 0,
       color: TRADE_COLORS.primary,
     },
     {
-      label: 'POS',
-      qty: product.posQty ?? 0,
-      revenue: product.posRevenue ?? 0,
-      color: TRADE_COLORS.warning,
-    },
-    {
-      label: 'Invoices',
+      label: 'Sales Invoices',
       qty: product.invoiceQty ?? 0,
       revenue: product.invoiceRevenue ?? 0,
       color: TRADE_COLORS.accent,
@@ -990,7 +983,7 @@ function ProductDetailModal({
               <h3 className="text-base font-bold text-gray-900 truncate">{product.name}</h3>
               <p className="text-xs text-gray-500">
                 {product.sku ? `SKU ${product.sku} · ` : ''}
-                Sales detail · {periodLabel}
+                Product performance · {periodLabel}
               </p>
             </div>
           </div>
@@ -1006,25 +999,25 @@ function ProductDetailModal({
         <div className="p-5 space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-              <p className="text-[10px] uppercase font-bold text-gray-400">Qty Sold</p>
+              <p className="text-[10px] uppercase font-bold text-gray-400">Quantity Sold</p>
               <p className="text-xl font-extrabold text-gray-900 mt-1">
                 {product.quantitySold.toLocaleString()}
               </p>
             </div>
             <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-              <p className="text-[10px] uppercase font-bold text-gray-400">Revenue</p>
+              <p className="text-[10px] uppercase font-bold text-gray-400">Net Revenue</p>
               <p className="text-xl font-extrabold text-[#014582] mt-1">
                 {formatCurrency(product.revenue)}
               </p>
             </div>
             <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-              <p className="text-[10px] uppercase font-bold text-gray-400">Avg Unit Price</p>
+              <p className="text-[10px] uppercase font-bold text-gray-400">Average Selling Price</p>
               <p className="text-lg font-bold text-gray-800 mt-1">
                 {formatCurrency(product.avgUnitPrice ?? 0)}
               </p>
             </div>
             <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-              <p className="text-[10px] uppercase font-bold text-gray-400">Sale Lines</p>
+              <p className="text-[10px] uppercase font-bold text-gray-400">Document Lines</p>
               <p className="text-lg font-bold text-gray-800 mt-1">
                 {(product.orderCount ?? 0).toLocaleString()}
               </p>
@@ -1033,10 +1026,10 @@ function ProductDetailModal({
 
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">
-              Channel breakdown
+              Source documents
             </h4>
             {channels.length === 0 ? (
-              <p className="text-sm text-gray-400">No channel split available</p>
+              <p className="text-sm text-gray-400">No document split available</p>
             ) : (
               <div className="space-y-2">
                 {channels.map((ch) => (
@@ -1087,16 +1080,31 @@ function EmptyState({ label }: { label: string }) {
   return <div className="py-10 text-center text-sm text-gray-400">{label}</div>;
 }
 
+function professionalCategoryName(category: string) {
+  const key = String(category || '').trim().toLowerCase();
+  if (key === 'orders' || key === 'order' || key === 'sales orders') return 'Sales Orders';
+  if (key === 'invoices' || key === 'invoice' || key === 'sales invoices') return 'Sales Invoices';
+  if (key === 'payments' || key === 'collected' || key === 'collections') return 'Payments Received';
+  if (key === 'credits' || key === 'credit notes') return 'Credit Notes';
+  if (key === 'deliveries' || key === 'delivery') return 'Deliveries';
+  return category;
+}
+
 function activityMeta(type: string) {
   switch ((type || '').toLowerCase()) {
-    case 'pos':
-      return { icon: Store, color: 'text-amber-600', bg: 'bg-amber-50' };
     case 'invoice':
+    case 'sales_invoice':
       return { icon: Receipt, color: 'text-cyan-600', bg: 'bg-cyan-50' };
     case 'payment':
+    case 'sales_payment':
       return { icon: DollarSign, color: 'text-emerald-600', bg: 'bg-emerald-50' };
     case 'return':
+    case 'sales_return':
       return { icon: RotateCcw, color: 'text-amber-600', bg: 'bg-amber-50' };
+    case 'delivery':
+      return { icon: Package, color: 'text-sky-600', bg: 'bg-sky-50' };
+    case 'order':
+    case 'sales_order':
     default:
       return { icon: ShoppingCart, color: 'text-indigo-600', bg: 'bg-indigo-50' };
   }

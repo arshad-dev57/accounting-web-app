@@ -207,13 +207,44 @@ function unwrapList(data: any): FiscalYear[] {
   return list.map(parseFiscalYear).filter((y): y is FiscalYear => !!y);
 }
 
+const FISCAL_TTL_MS = 30 * 60 * 1000;
+const FISCAL_TS_PREFIX = 'cached_fiscal_years_ts';
+let fiscalInflight: Promise<FiscalYear[]> | null = null;
+
+function fiscalTsKey(companyId?: string | null): string {
+  const cid = resolveCompanyId(companyId);
+  return cid ? `${FISCAL_TS_PREFIX}:${cid}` : FISCAL_TS_PREFIX;
+}
+
+function fiscalCacheFresh(companyId?: string | null): boolean {
+  if (typeof window === 'undefined') return false;
+  const ts = Number(localStorage.getItem(fiscalTsKey(companyId)) || 0);
+  return ts > 0 && Date.now() - ts < FISCAL_TTL_MS && getCachedFiscalYears(companyId).length > 0;
+}
+
 export const fiscalYearService = {
-  list: async (): Promise<FiscalYear[]> => {
-    const res = await apiClient.get('/api/fiscal-year');
-    if (!res.success) throw new Error(res.message || 'Failed to load fiscal years');
-    const list = unwrapList(res.data);
-    setCachedFiscalYears(list);
-    return list;
+  list: async (force = false): Promise<FiscalYear[]> => {
+    if (!force && fiscalCacheFresh()) return getCachedFiscalYears();
+    if (!force && fiscalInflight) return fiscalInflight;
+
+    fiscalInflight = (async () => {
+      const res = await apiClient.get('/api/fiscal-year');
+      if (!res.success) throw new Error(res.message || 'Failed to load fiscal years');
+      const list = unwrapList(res.data);
+      setCachedFiscalYears(list);
+      try {
+        localStorage.setItem(fiscalTsKey(), String(Date.now()));
+      } catch {
+        /* ignore */
+      }
+      return list;
+    })();
+
+    try {
+      return await fiscalInflight;
+    } finally {
+      fiscalInflight = null;
+    }
   },
 
   listCached: async (): Promise<FiscalYear[]> => {

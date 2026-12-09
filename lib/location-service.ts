@@ -139,15 +139,41 @@ function unwrapList(payload: any): Location[] {
     .filter((l): l is Location => !!l);
 }
 
+const LOCATIONS_TTL_MS = 30 * 60 * 1000;
+const LOCATIONS_TS_KEY = 'cached_locations_ts';
+let locationsInflight: Promise<Location[]> | null = null;
+
+function locationsCacheFresh(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ts = Number(localStorage.getItem(LOCATIONS_TS_KEY) || 0);
+  return ts > 0 && Date.now() - ts < LOCATIONS_TTL_MS && getCachedLocations().length > 0;
+}
+
 export const locationService = {
-  list: async (): Promise<Location[]> => {
-    const response = await apiClient.get('/api/warehouse/locations');
-    if (!response.success) {
-      throw new Error(response.message || 'Failed to load locations');
+  list: async (force = false): Promise<Location[]> => {
+    if (!force && locationsCacheFresh()) return getCachedLocations();
+    if (!force && locationsInflight) return locationsInflight;
+
+    locationsInflight = (async () => {
+      const response = await apiClient.get('/api/warehouse/locations');
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to load locations');
+      }
+      const list = unwrapList(response.data ?? response);
+      setCachedLocations(list);
+      try {
+        localStorage.setItem(LOCATIONS_TS_KEY, String(Date.now()));
+      } catch {
+        /* ignore */
+      }
+      return list;
+    })();
+
+    try {
+      return await locationsInflight;
+    } finally {
+      locationsInflight = null;
     }
-    const list = unwrapList(response.data ?? response);
-    setCachedLocations(list);
-    return list;
   },
 
   listCached: async (): Promise<Location[]> => {

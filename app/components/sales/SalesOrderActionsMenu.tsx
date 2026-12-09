@@ -26,7 +26,11 @@ export function canCreateDelivery(order: Order) {
 }
 
 export function canCreateInvoice(order: Order) {
-  return !['Cancelled', 'Draft', 'Returned'].includes(order.orderStatus);
+  if (['Cancelled', 'Draft', 'Returned'].includes(order.orderStatus)) return false;
+  // Fully invoiced (or already paid with nothing left to bill) — hide Create Invoice
+  if (order.hasInvoiceRemaining === false) return false;
+  if (order.paymentStatus === 'Paid' && order.hasInvoiceRemaining !== true) return false;
+  return true;
 }
 
 export default function SalesOrderActionsMenu({ order, onAction }: SalesOrderActionsMenuProps) {

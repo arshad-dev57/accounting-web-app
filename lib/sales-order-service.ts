@@ -7,6 +7,8 @@ export interface OrderItem {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  /** Sales/stock unit of measure (e.g. Kg, Pcs) */
+  unit?: string;
   weight?: number;
   weightUnit?: string;
   dimensions?: string;
@@ -32,6 +34,8 @@ export interface Order {
   orderType: string;
   orderStatus: 'Draft' | 'Pending' | 'Processing' | 'Packed' | 'Shipped' | 'In Transit' | 'Delivered' | 'Cancelled' | 'Returned' | 'On Hold';
   paymentStatus: 'Pending' | 'Paid' | 'Partial' | 'Refunded' | 'Cancelled';
+  /** Remaining qty to invoice (ordered − invoiced). From list API. */
+  hasInvoiceRemaining?: boolean;
   priority: 'Low' | 'Medium' | 'High' | 'Urgent';
   source?: string;
   salesPerson?: string;

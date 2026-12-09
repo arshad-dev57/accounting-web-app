@@ -78,6 +78,8 @@ export function DeliveriesPage() {
       const params = new URLSearchParams({
         page: currentPage.toString(),
         limit: pageLimit.toString(),
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
       });
 
       if (searchTerm) params.append('search', searchTerm);
@@ -144,8 +146,14 @@ export function DeliveriesPage() {
     setShowDetailModal(true);
   };
 
-  const canCreateInvoiceFromDelivery = (delivery: Delivery) =>
-    Boolean(delivery.confirmedAt) || delivery.deliveryStatus === 'Delivered';
+  const canCreateInvoiceFromDelivery = (delivery: Delivery) => {
+    const confirmed =
+      Boolean(delivery.confirmedAt) || delivery.deliveryStatus === 'Delivered';
+    if (!confirmed) return false;
+    // Already billed via SO→invoice (or this DN) — no remaining to invoice
+    if (delivery.hasInvoiceRemaining === false) return false;
+    return true;
+  };
 
   const handleDeliveryAction = (action: string, delivery: Delivery) => {
     switch (action) {
@@ -641,7 +649,8 @@ function DeliveryDetailModal({
   const canEdit = !delivery.confirmedAt;
   const canConfirm = !delivery.confirmedAt && delivery.deliveryStatus !== 'Delivered';
   const canCreateInvoice =
-    Boolean(delivery.confirmedAt) || delivery.deliveryStatus === 'Delivered';
+    (Boolean(delivery.confirmedAt) || delivery.deliveryStatus === 'Delivered') &&
+    delivery.hasInvoiceRemaining !== false;
   const [editing, setEditing] = useState(Boolean(initialEditing) && canEdit);
   const [form, setForm] = useState({
     deliveryDate: delivery.deliveryDate?.slice?.(0, 10) || delivery.deliveryDate,

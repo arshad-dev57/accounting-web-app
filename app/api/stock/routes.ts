@@ -23,6 +23,12 @@ export interface StockMovement {
   reference?: string;
   status: 'Completed' | 'Pending' | 'Cancelled';
   notes?: string;
+  batchNumber?: string;
+  locationId?: string;
+  unitCost?: number;
+  totalValue?: number;
+  uom?: string;
+  movementDate?: string;
   createdBy?: {
     name: string;
     email: string;
@@ -128,6 +134,15 @@ export const stockService = {
     reference?: string;
     notes?: string;
     locationId?: string;
+    unitName?: string;
+    productUnitId?: string;
+    conversionFactor?: number;
+    batchNumber?: string;
+    expiryDate?: string;
+    manufacturingDate?: string;
+    serialNumber?: string;
+    movementDate?: string;
+    idempotencyKey?: string;
   }): Promise<StockMovement> => {
     // ✅ Correct path: /api/warehouse/stock/in
     const response = await apiClient.post('/api/warehouse/stock/in', data);
@@ -147,6 +162,9 @@ export const stockService = {
     notes?: string;
     unitCost?: number;
     locationId?: string;
+    batchNumber?: string;
+    serialNumber?: string;
+    movementDate?: string;
   }): Promise<StockMovement> => {
     // ✅ Correct path: /api/warehouse/stock/out
     const response = await apiClient.post('/api/warehouse/stock/out', data);

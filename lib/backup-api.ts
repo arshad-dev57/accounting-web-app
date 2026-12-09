@@ -95,15 +95,14 @@ export const backupApi = {
 
   /**
    * Download backup ZIP to the user's computer via browser download.
-   * Uses Content-Disposition from the API; optionally File System Access API when available.
    */
   async downloadToComputer(id: string, fileName?: string): Promise<void> {
     const token =
-      typeof window !== 'undefined'
+      (typeof window !== 'undefined'
         ? localStorage.getItem('auth_token') ||
           localStorage.getItem('token') ||
           localStorage.getItem('accessToken')
-        : null;
+        : null) || apiClient.getToken();
     const companyId =
       typeof window !== 'undefined'
         ? localStorage.getItem('bisonstechs_active_company_id') ||
@@ -111,43 +110,28 @@ export const backupApi = {
         : null;
 
     const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token.replace(/^"|"$/g, '')}`;
+    if (token) headers.Authorization = `Bearer ${String(token).replace(/^"|"$/g, '')}`;
     if (companyId && companyId !== '__all__') headers['X-Company-Id'] = companyId;
 
-    const res = await fetch(`/api/backups/${id}/download`, { headers });
-    if (!res.ok) {
+    const res = await fetch(`/api/backups/${id}/download`, {
+      headers,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || contentType.includes('application/json')) {
       const json = await res.json().catch(() => ({}));
       throw new Error(json?.message || `Download failed (${res.status})`);
     }
 
     const blob = await res.blob();
+    if (!blob.size) {
+      throw new Error('Download returned an empty file. Create a new backup and try again.');
+    }
     const suggested =
       fileName ||
       res.headers.get('Content-Disposition')?.match(/filename="?([^"]+)"?/)?.[1] ||
       `Bisonstechs_Backup_${id.slice(0, 8)}.zip`;
-
-    // Optional: File System Access API (Chromium) — lets user pick folder/drive
-    const w = window as any;
-    if (typeof w.showSaveFilePicker === 'function') {
-      try {
-        const handle = await w.showSaveFilePicker({
-          suggestedName: suggested,
-          types: [
-            {
-              description: 'Bisonstechs Backup ZIP',
-              accept: { 'application/zip': ['.zip'] },
-            },
-          ],
-        });
-        const writable = await handle.createWritable();
-        await writable.write(blob);
-        await writable.close();
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return; // user cancelled picker
-        // fall through to classic download
-      }
-    }
 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

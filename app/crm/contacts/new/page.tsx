@@ -85,7 +85,7 @@ function NewContactForm() {
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
-    getAccounts({ limit: 200 })
+    getAccounts({ limit: 50 })
       .then((r) => {
         const list = r.accounts ?? [];
         setAccounts(list);

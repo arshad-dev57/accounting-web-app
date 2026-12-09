@@ -137,9 +137,9 @@ export default function OpportunityDetailPage() {
     setEmployeeSizes(getEmployeeSizeOptions(NO_OF_EMPLOYEES));
     fetchOpp();
     Promise.all([
-      getAccounts({ limit: 200 }).catch(() => ({ accounts: [] })),
-      getContacts({ limit: 200 }).catch(() => ({ contacts: [] })),
-      getLeads({ limit: 200 }).catch(() => ({ leads: [] })),
+      getAccounts({ limit: 50 }).catch(() => ({ accounts: [] })),
+      getContacts({ limit: 50 }).catch(() => ({ contacts: [] })),
+      getLeads({ limit: 50 }).catch(() => ({ leads: [] })),
       getLeadSources().catch(() => []),
       getOpportunityTypes().catch(() => []),
       getSalesStages().catch(() => []),

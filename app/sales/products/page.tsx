@@ -7,8 +7,8 @@ import { ProductsPage } from '../../warehouse/products/page';
 
 export default function SalesProductsPage() {
   return (
-    <LocationProvider>
-      <ProductsPage />
+    <LocationProvider allowAll allowAllUsers>
+      <ProductsPage companyWide detailBasePath="/sales/products" />
     </LocationProvider>
   );
 }

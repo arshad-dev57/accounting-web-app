@@ -60,7 +60,7 @@ function toHoliday(row: any): HRHoliday {
 
 export const hrHolidaysService = {
   list: async (): Promise<HRHoliday[]> => {
-    const body = unwrap(await apiClient.get(`/api/hr/docs/${RESOURCE}?limit=500&sort=date&dir=asc`));
+    const body = unwrap(await apiClient.get(`/api/hr/docs/${RESOURCE}?limit=100&sort=date&dir=asc`));
     return (body.data?.rows || []).map(toHoliday);
   },
 

@@ -88,8 +88,6 @@ type Props = {
   className?: string;
 };
 
-const POLL_MS = 60_000;
-
 export default function NotificationDropdown({ className = '' }: Props) {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -99,6 +97,7 @@ export default function NotificationDropdown({ className = '' }: Props) {
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unread, setUnread] = useState(0);
   const [error, setError] = useState('');
+  const didInitialUnread = useRef(false);
 
   const loadUnread = useCallback(async () => {
     try {
@@ -136,10 +135,11 @@ export default function NotificationDropdown({ className = '' }: Props) {
     }
   }, []);
 
+  // One unread check on mount — no 60s polling
   useEffect(() => {
+    if (didInitialUnread.current) return;
+    didInitialUnread.current = true;
     void loadUnread();
-    const id = window.setInterval(() => void loadUnread(), POLL_MS);
-    return () => window.clearInterval(id);
   }, [loadUnread]);
 
   useEffect(() => {

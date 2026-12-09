@@ -9,9 +9,31 @@ import {
   tenantRootDomain,
 } from '@/lib/tenant-host';
 
-const MARKETING_URL =
-  process.env.NEXT_PUBLIC_MARKETING_URL?.replace(/\/$/, '') ||
-  'https://bisonstechs.com';
+/** Explicit marketing site. Empty = on-prem/local (no SaaS marketing redirect). */
+const CONFIGURED_MARKETING_URL =
+  process.env.NEXT_PUBLIC_MARKETING_URL?.trim().replace(/\/$/, '') || '';
+
+function isLocalDevHost(host: string) {
+  const h = (host || '').toLowerCase().split(':')[0];
+  return (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h === '0.0.0.0' ||
+    h === '[::1]' ||
+    h.endsWith('.localhost') ||
+    /^192\.168\./.test(h) ||
+    /^10\./.test(h)
+  );
+}
+
+/** Unauthenticated `/` — marketing in cloud SaaS; login for local/on-prem. */
+function redirectRootUnauthenticated(request: NextRequest) {
+  const host = request.headers.get('host') || '';
+  if (!CONFIGURED_MARKETING_URL || isLocalDevHost(host)) {
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
+  return NextResponse.redirect(CONFIGURED_MARKETING_URL);
+}
 
 function backendBase(): string {
   return (
@@ -162,10 +184,11 @@ export async function proxy(request: NextRequest) {
     return redirectToLoginAndStripCookies(request);
   }
 
-  // Marketing first: no session on `/` → website. /enter is the app gate.
+  // Cloud SaaS: no session on `/` → marketing site.
+  // Local/on-prem (empty MARKETING_URL or localhost): `/` → login.
   if (pathname === '/') {
     if (!token) {
-      return NextResponse.redirect(MARKETING_URL);
+      return redirectRootUnauthenticated(request);
     }
     const access = request.cookies.get('subscription_access')?.value;
     if (access === '0') {

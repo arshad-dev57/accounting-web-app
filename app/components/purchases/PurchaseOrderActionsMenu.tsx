@@ -20,6 +20,7 @@ export type PurchaseOrderAction =
   | 'view'
   | 'edit'
   | 'downloadPdf'
+  | 'confirm'
   | 'send'
   | 'approve'
   | 'cancel'
@@ -163,10 +164,16 @@ export default function PurchaseOrderActionsMenu({
       show: true,
     },
     {
+      key: 'confirm',
+      label: 'Confirm order',
+      icon: <CheckCircle className="w-3.5 h-3.5" />,
+      show: order.status === 'Draft',
+    },
+    {
       key: 'send',
       label: 'Send email',
       icon: <Send className="w-3.5 h-3.5" />,
-      show: Boolean(order.canSend),
+      show: order.status !== 'Cancelled' && Boolean(order.supplierEmail),
     },
     {
       key: 'approve',

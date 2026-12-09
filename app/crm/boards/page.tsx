@@ -35,7 +35,7 @@ export default function LeadBoardsPage() {
       const [boardData, fieldsData, leadsData] = await Promise.all([
         getDefaultBoard().catch(() => null),
         getCustomFields().catch(() => []),
-        getLeads({ limit: 200, search: search || undefined, status: statusFilter || undefined }),
+        getLeads({ limit: 100, search: search || undefined, status: statusFilter || undefined }),
       ]);
       setBoard(boardData);
       setCustomFields(Array.isArray(fieldsData) ? fieldsData : []);

@@ -75,7 +75,7 @@ function toShift(row: any): HRShift {
 
 export const hrShiftsService = {
   list: async (): Promise<HRShift[]> => {
-    const body = unwrap(await apiClient.get(`/api/hr/docs/${RESOURCE}?limit=500&sort=name&dir=asc`));
+    const body = unwrap(await apiClient.get(`/api/hr/docs/${RESOURCE}?limit=100&sort=name&dir=asc`));
     return (body.data?.rows || []).map(toShift);
   },
 

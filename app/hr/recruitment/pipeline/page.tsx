@@ -17,7 +17,7 @@ export default function HiringPipelinePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await hrWorkspaceService.list('job-applicant', { limit: 500 });
+      const result = await hrWorkspaceService.list('job-applicant', { limit: 100 });
       setRows(result.rows || []);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to load applicants');

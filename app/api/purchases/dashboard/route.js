@@ -28,6 +28,7 @@ function emptyDashboard() {
       grossSpend: 0,
     },
     returns: { total: 0, amount: 0 },
+    credits: { total: 0, amount: 0, applied: 0, remaining: 0 },
     payments: { totalPaid: 0 },
     spendTrend: [],
     orderStatuses: [],
@@ -178,6 +179,7 @@ export async function GET(request) {
     const orders = metrics.orders || {};
     const invoices = metrics.invoices || {};
     const returns = metrics.returns || {};
+    const credits = metrics.credits || {};
     const payments = metrics.payments || {};
 
     return NextResponse.json({
@@ -204,6 +206,12 @@ export async function GET(request) {
         returns: {
           total: toNum(returns.total),
           amount: toNum(returns.amount),
+        },
+        credits: {
+          total: toNum(credits.total),
+          amount: toNum(credits.amount),
+          applied: toNum(credits.applied),
+          remaining: toNum(credits.remaining),
         },
         payments: {
           totalPaid: toNum(payments.totalPaid),

@@ -716,7 +716,7 @@ export default function PurchaseOrdersPage() {
         items,
         notes: wizardState.notes || undefined,
         termsConditions: wizardState.termsConditions || undefined,
-        status: 'Draft' as const,
+        status: 'Sent' as const,
         locationId: selectedLocationId || undefined,
         currencyId: wizardState.currencyId || undefined,
         exchangeRate: Number(wizardState.exchangeRate) || 1,
@@ -740,12 +740,29 @@ export default function PurchaseOrdersPage() {
   };
 
 
+  const handleConfirmOrder = async (id: string) => {
+    setSubmitting(true);
+    try {
+      await purchaseOrderService.sendOrder(id);
+      setViewingOrder(null);
+      fetchOrders(true);
+    } catch (error: any) {
+      console.error('Failed to issue purchase order:', error);
+      alert(error.message || 'Failed to issue purchase order');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSendOrder = async (id: string) => {
     setSubmitting(true);
     try {
-      const order = orders.find(o => o.id === id);
+      const order = viewingOrder?.id === id ? viewingOrder : orders.find(o => o.id === id);
       if (!order) {
         throw new Error('Order not found');
+      }
+      if (!order.supplierEmail) {
+        throw new Error('Supplier email is not configured. Issue the order without email, or add an email on the supplier.');
       }
 
       const companyInfo = {
@@ -755,7 +772,9 @@ export default function PurchaseOrdersPage() {
       };
 
       await EmailService.sendPurchaseOrderEmail(order, undefined, companyInfo);
-      await purchaseOrderService.sendOrder(id);
+      if (order.status === 'Draft') {
+        await purchaseOrderService.sendOrder(id);
+      }
       setViewingOrder(null);
       fetchOrders(true);
     } catch (error: any) {
@@ -867,6 +886,9 @@ export default function PurchaseOrdersPage() {
         break;
       case 'downloadPdf':
         void handleGenerateInvoice(order);
+        break;
+      case 'confirm':
+        void handleConfirmOrder(order.id);
         break;
       case 'send':
         void handleSendOrder(order.id);
@@ -1278,6 +1300,7 @@ export default function PurchaseOrdersPage() {
         <OrderDetailModal
           order={viewingOrder}
           onClose={() => setViewingOrder(null)}
+          onConfirm={handleConfirmOrder}
           onSend={handleSendOrder}
           onApprove={handleApproveOrder}
           onEdit={openEditOrder}
@@ -2599,6 +2622,7 @@ function CreateOrderWizard({
 function OrderDetailModal({
   order,
   onClose,
+  onConfirm,
   onSend,
   onApprove,
   onEdit,
@@ -2825,14 +2849,26 @@ function OrderDetailModal({
                 <Download className="w-3.5 h-3.5 md:w-4 md:h-4" />
                 Download PDF
               </button>
-              <button
-                onClick={() => onSend(order.id)}
-                disabled={submitting}
-                className="flex-1 min-w-[100px] px-3 md:px-4 py-2 md:py-2.5 bg-blue-500 text-white rounded-lg text-xs md:text-sm font-semibold hover:bg-blue-600 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 md:gap-2"
-              >
-                <Send className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                Send Email
-              </button>
+              {order.status === 'Draft' && onConfirm && (
+                <button
+                  onClick={() => onConfirm(order.id)}
+                  disabled={submitting}
+                  className="flex-1 min-w-[100px] px-3 md:px-4 py-2 md:py-2.5 bg-[#014582] text-white rounded-lg text-xs md:text-sm font-semibold hover:bg-[#01366a] transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 md:gap-2"
+                >
+                  <Check className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                  Confirm Order
+                </button>
+              )}
+              {order.status !== 'Cancelled' && order.supplierEmail && (
+                <button
+                  onClick={() => onSend(order.id)}
+                  disabled={submitting}
+                  className="flex-1 min-w-[100px] px-3 md:px-4 py-2 md:py-2.5 bg-blue-500 text-white rounded-lg text-xs md:text-sm font-semibold hover:bg-blue-600 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 md:gap-2"
+                >
+                  <Send className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                  Send Email
+                </button>
+              )}
               {order.canApprove && (
                 <button
                   onClick={() => onApprove(order.id)}

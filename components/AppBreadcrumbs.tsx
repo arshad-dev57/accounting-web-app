@@ -130,6 +130,7 @@ const PAGE_LABELS: Record<string, string> = {
   margins: 'Trading Margins',
   'sales-returns': 'Sales Returns',
   'purchase-returns': 'Purchase Returns',
+  'credit-notes': 'Credit Notes',
   'purchase-orders': 'Purchase Orders',
   currency: 'Currency',
 };

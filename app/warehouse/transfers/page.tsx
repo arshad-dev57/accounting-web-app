@@ -10,6 +10,9 @@ import {
   FileText, ArrowRight, ArrowDownRight, Layers, Package, ChevronDown
 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
+import ProductPickerModal, {
+  type PickerProduct,
+} from '@/components/warehouse/ProductPickerModal';
 
 // ─── TYPES ───────────────────────────────────────────────────
 interface Location {
@@ -80,22 +83,22 @@ interface InternalTransfer {
 
 // ─── STATUS BADGE COMPONENT ──────────────────────────────────
 function StatusBadge({ status }: { status: InternalTransfer['status'] }) {
-  const configs: Record<InternalTransfer['status'], { bg: string; text: string; icon: any }> = {
-    Draft:     { bg: 'bg-gray-100', text: 'text-gray-700', icon: Clock },
-    Confirmed: { bg: 'bg-blue-100', text: 'text-blue-700', icon: CheckCircle },
-    InTransit: { bg: 'bg-amber-100', text: 'text-amber-700', icon: Truck },
-    Received:  { bg: 'bg-purple-100', text: 'text-purple-700', icon: PackageCheck },
-    Done:      { bg: 'bg-green-100', text: 'text-green-700', icon: Check },
-    Cancelled: { bg: 'bg-red-100', text: 'text-red-700', icon: XCircle },
+  const configs: Record<string, { bg: string; text: string; icon: any; label: string }> = {
+    Draft:     { bg: 'bg-gray-100', text: 'text-gray-700', icon: Clock, label: 'Draft' },
+    Confirmed: { bg: 'bg-blue-100', text: 'text-blue-700', icon: CheckCircle, label: 'Confirmed' },
+    InTransit: { bg: 'bg-amber-100', text: 'text-amber-700', icon: Truck, label: 'In Transit' },
+    Received:  { bg: 'bg-purple-100', text: 'text-purple-700', icon: PackageCheck, label: 'Received' },
+    Done:      { bg: 'bg-green-100', text: 'text-green-700', icon: Check, label: 'Transferred' },
+    Cancelled: { bg: 'bg-red-100', text: 'text-red-700', icon: XCircle, label: 'Cancelled' },
   };
 
-  const config = configs[status] || configs.Draft;
+  const config = configs[status] || configs.Done;
   const Icon = config.icon;
 
   return (
     <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${config.bg} ${config.text}`}>
       <Icon className="w-3.5 h-3.5" />
-      {status}
+      {config.label}
     </span>
   );
 }
@@ -131,11 +134,6 @@ export function WarehouseTransfersPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedTransfer, setSelectedTransfer] = useState<InternalTransfer | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const [actionModal, setActionModal] = useState<{
-    isOpen: boolean;
-    type: 'dispatch' | 'receive' | 'cancel' | null;
-    transfer: InternalTransfer | null;
-  }>({ isOpen: false, type: null, transfer: null });
 
   // Form State
   const [formData, setFormData] = useState<{
@@ -160,14 +158,10 @@ export function WarehouseTransfersPage() {
     items: [],
   });
 
-  // Action input state
-  const [receiveQtyMap, setReceiveQtyMap] = useState<Record<string, number>>({});
-  const [cancelReasonText, setCancelReasonText] = useState('');
   const [submittingAction, setSubmittingAction] = useState(false);
 
-  // Product picker state
-  const [productList, setProductList] = useState<Product[]>([]);
-  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTargetIndex, setPickerTargetIndex] = useState<number | null>(null);
 
   // Toast
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -186,21 +180,6 @@ export function WarehouseTransfersPage() {
       }
     } catch (err) {
       console.error('Failed to load locations', err);
-    }
-  };
-
-  // ─── FETCH PRODUCTS ───────────────────────────────────────
-  const fetchProducts = async () => {
-    try {
-      setLoadingProducts(true);
-      const res = await apiClient.get('/api/warehouse/products?limit=200');
-      if (res.data?.success) {
-        setProductList(res.data.data || []);
-      }
-    } catch (err) {
-      console.error('Failed to load products', err);
-    } finally {
-      setLoadingProducts(false);
     }
   };
 
@@ -232,7 +211,6 @@ export function WarehouseTransfersPage() {
 
   useEffect(() => {
     fetchLocations();
-    fetchProducts();
   }, []);
 
   useEffect(() => {
@@ -253,8 +231,7 @@ export function WarehouseTransfersPage() {
     } catch (e) {
       console.error('Failed to fetch stock', e);
     }
-    const prod = productList.find(p => p.id === productId);
-    return (prod as any)?.availableStock ?? (prod as any)?.currentStock ?? (prod as any)?.locationStock ?? 0;
+    return 0;
   };
 
   // Re-check stock for all items when source location is selected/changed
@@ -274,14 +251,68 @@ export function WarehouseTransfersPage() {
   }, [formData.fromLocationId]);
 
   // ─── FORM HANDLERS ────────────────────────────────────────
-  const handleAddItemRow = () => {
-    setFormData(prev => ({
-      ...prev,
-      items: [
-        ...prev.items,
-        { productId: '', productName: '', productSku: '', requestedQty: 1, availableStock: 0, notes: '' }
-      ]
-    }));
+  const openPickerForAdd = () => {
+    if (!formData.fromLocationId) {
+      showToast('Please select Source location first', 'error');
+      return;
+    }
+    setPickerTargetIndex(null);
+    setPickerOpen(true);
+  };
+
+  const openPickerForRow = (index: number) => {
+    if (!formData.fromLocationId) {
+      showToast('Please select Source location first', 'error');
+      return;
+    }
+    setPickerTargetIndex(index);
+    setPickerOpen(true);
+  };
+
+  const applyPickedProduct = async (prod: PickerProduct) => {
+    const productId = prod.id;
+    if (!productId) return;
+    if (
+      formData.items.some(
+        (item, i) => item.productId === productId && i !== pickerTargetIndex
+      )
+    ) {
+      showToast('This product is already on the transfer', 'error');
+      return;
+    }
+
+    const fallback = Number(prod.availableStock ?? prod.currentStock ?? prod.locationStock ?? 0);
+    const avail = (await fetchStockForProduct(productId, formData.fromLocationId)) || fallback;
+
+    if (pickerTargetIndex == null) {
+      setFormData((prev) => ({
+        ...prev,
+        items: [
+          ...prev.items,
+          {
+            productId,
+            productName: prod.name,
+            productSku: prod.sku || '',
+            requestedQty: 1,
+            availableStock: avail,
+            notes: '',
+          },
+        ],
+      }));
+      return;
+    }
+
+    setFormData((prev) => {
+      const newItems = [...prev.items];
+      newItems[pickerTargetIndex] = {
+        ...newItems[pickerTargetIndex],
+        productId,
+        productName: prod.name,
+        productSku: prod.sku || '',
+        availableStock: avail,
+      };
+      return { ...prev, items: newItems };
+    });
   };
 
   const handleRemoveItemRow = (index: number) => {
@@ -289,25 +320,6 @@ export function WarehouseTransfersPage() {
       ...prev,
       items: prev.items.filter((_, i) => i !== index)
     }));
-  };
-
-  const handleProductSelect = async (index: number, productId: string) => {
-    const prod = productList.find(p => p.id === productId);
-    if (!prod) return;
-
-    const avail = await fetchStockForProduct(productId, formData.fromLocationId);
-
-    setFormData(prev => {
-      const newItems = [...prev.items];
-      newItems[index] = {
-        ...newItems[index],
-        productId: prod.id,
-        productName: prod.name,
-        productSku: prod.sku || '',
-        availableStock: avail,
-      };
-      return { ...prev, items: newItems };
-    });
   };
 
   const handleItemQtyChange = (index: number, qty: number) => {
@@ -357,6 +369,8 @@ export function WarehouseTransfersPage() {
         notes: formData.notes,
         items: formData.items.map(i => ({
           productId: i.productId,
+          productName: i.productName,
+          sku: i.productSku,
           requestedQty: i.requestedQty,
           notes: i.notes,
         })),
@@ -364,7 +378,7 @@ export function WarehouseTransfersPage() {
 
       const res = await apiClient.post('/api/warehouse/transfers', payload);
       if (res.data?.success) {
-        showToast('Internal transfer created successfully!');
+        showToast('Stock transferred successfully');
         setIsCreateOpen(false);
         // Reset form
         setFormData({
@@ -389,28 +403,6 @@ export function WarehouseTransfersPage() {
     }
   };
 
-  // ─── ACTION EXECUTION ─────────────────────────────────────
-  const executeTransferAction = async (id: string, action: 'confirm' | 'dispatch' | 'receive' | 'complete' | 'cancel', payload: any = {}) => {
-    try {
-      setSubmittingAction(true);
-      const res = await apiClient.post(`/api/warehouse/transfers/${id}/${action}`, payload);
-      if (res.data?.success) {
-        showToast(`Transfer ${action}ed successfully!`);
-        setActionModal({ isOpen: false, type: null, transfer: null });
-        if (isDetailOpen && selectedTransfer?.id === id) {
-          setSelectedTransfer(res.data.data);
-        }
-        fetchTransfers();
-      } else {
-        showToast(res.data?.message || `Failed to ${action} transfer`, 'error');
-      }
-    } catch (err: any) {
-      showToast(err.response?.data?.message || err.message || `Error during ${action}`, 'error');
-    } finally {
-      setSubmittingAction(false);
-    }
-  };
-
   // Fetch full details of transfer
   const openTransferDetails = async (id: string) => {
     try {
@@ -424,28 +416,9 @@ export function WarehouseTransfersPage() {
     }
   };
 
-  // Open action modal
-  const openActionModal = (transfer: InternalTransfer, type: 'dispatch' | 'receive' | 'cancel') => {
-    if (type === 'receive') {
-      const initialMap: Record<string, number> = {};
-      transfer.items.forEach(item => {
-        if (item.id) {
-          initialMap[item.id] = item.dispatchedQty ?? item.requestedQty;
-        }
-      });
-      setReceiveQtyMap(initialMap);
-    }
-    if (type === 'cancel') {
-      setCancelReasonText('');
-    }
-    setActionModal({ isOpen: true, type, transfer });
-  };
-
-  // Calculate summary counts
   const totalCount = pagination.total || transfers.length;
-  const draftCount = transfers.filter(t => t.status === 'Draft').length;
-  const inTransitCount = transfers.filter(t => t.status === 'InTransit').length;
   const doneCount = transfers.filter(t => t.status === 'Done').length;
+  const cancelledCount = transfers.filter(t => t.status === 'Cancelled').length;
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -478,7 +451,7 @@ export function WarehouseTransfersPage() {
 
           <button
             onClick={() => {
-              handleAddItemRow();
+              setFormData((prev) => ({ ...prev, items: [] }));
               setIsCreateOpen(true);
             }}
             className="flex items-center gap-1.5 md:gap-2 px-3 md:px-4 py-1.5 md:py-2 bg-[#014582] text-white rounded-lg text-xs md:text-sm font-semibold hover:bg-[#01366a] transition-all shadow-lg shadow-[#014582]/25"
@@ -489,7 +462,7 @@ export function WarehouseTransfersPage() {
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Total Transfers</p>
@@ -502,27 +475,17 @@ export function WarehouseTransfersPage() {
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Draft / Pending</p>
-            <p className="text-xl md:text-2xl font-bold text-gray-700 mt-1">{draftCount}</p>
+            <p className="text-xs font-semibold text-red-500 uppercase tracking-wider">Cancelled</p>
+            <p className="text-xl md:text-2xl font-bold text-red-600 mt-1">{cancelledCount}</p>
           </div>
-          <div className="p-3 bg-gray-100 rounded-xl text-gray-600">
-            <Clock className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-amber-600 uppercase tracking-wider">In Transit</p>
-            <p className="text-xl md:text-2xl font-bold text-amber-700 mt-1">{inTransitCount}</p>
-          </div>
-          <div className="p-3 bg-amber-50 rounded-xl text-amber-600">
-            <Truck className="w-5 h-5" />
+          <div className="p-3 bg-red-50 rounded-xl text-red-500">
+            <XCircle className="w-5 h-5" />
           </div>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Completed</p>
+            <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Transferred</p>
             <p className="text-xl md:text-2xl font-bold text-emerald-700 mt-1">{doneCount}</p>
           </div>
           <div className="p-3 bg-emerald-50 rounded-xl text-emerald-600">
@@ -554,11 +517,7 @@ export function WarehouseTransfersPage() {
               className="appearance-none w-full px-3 md:px-4 py-1.5 md:py-2 pr-8 md:pr-10 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50 text-gray-700 font-medium"
             >
               <option value="">All Statuses</option>
-              <option value="Draft">Draft</option>
-              <option value="Confirmed">Confirmed</option>
-              <option value="InTransit">In Transit</option>
-              <option value="Received">Received</option>
-              <option value="Done">Done</option>
+              <option value="Done">Transferred</option>
               <option value="Cancelled">Cancelled</option>
             </select>
             <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
@@ -668,73 +627,13 @@ export function WarehouseTransfersPage() {
                       <StatusBadge status={t.status} />
                     </td>
                     <td className="px-3 md:px-6 py-2 md:py-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => openTransferDetails(t.id)}
-                          className="p-1 md:p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
-                          title="View Details"
-                        >
-                          <Eye className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                        </button>
-
-                        {/* Status actions */}
-                        {t.status === 'Draft' && (
-                          <>
-                            <button
-                              onClick={() => executeTransferAction(t.id, 'confirm')}
-                              className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold rounded-lg transition-colors border border-blue-200"
-                            >
-                              Confirm
-                            </button>
-                            <button
-                              onClick={() => openActionModal(t, 'cancel')}
-                              className="p-1.5 hover:bg-red-50 text-red-500 rounded-lg transition-colors"
-                              title="Cancel"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
-
-                        {t.status === 'Confirmed' && (
-                          <>
-                            <button
-                              onClick={() => openActionModal(t, 'dispatch')}
-                              className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg transition-colors border border-amber-200 flex items-center gap-1"
-                            >
-                              <Truck className="w-3.5 h-3.5" />
-                              Dispatch
-                            </button>
-                            <button
-                              onClick={() => openActionModal(t, 'cancel')}
-                              className="p-1.5 hover:bg-red-50 text-red-500 rounded-lg transition-colors"
-                              title="Cancel"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
-
-                        {t.status === 'InTransit' && (
-                          <button
-                            onClick={() => openActionModal(t, 'receive')}
-                            className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-semibold rounded-lg transition-colors border border-purple-200 flex items-center gap-1"
-                          >
-                            <PackageCheck className="w-3.5 h-3.5" />
-                            Receive
-                          </button>
-                        )}
-
-                        {t.status === 'Received' && (
-                          <button
-                            onClick={() => executeTransferAction(t.id, 'complete')}
-                            className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold rounded-lg transition-colors border border-emerald-200 flex items-center gap-1"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            Complete
-                          </button>
-                        )}
-                      </div>
+                      <button
+                        onClick={() => openTransferDetails(t.id)}
+                        className="p-1 md:p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
+                        title="View Details"
+                      >
+                        <Eye className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -881,7 +780,7 @@ export function WarehouseTransfersPage() {
                   <h3 className="text-sm font-bold text-gray-800 uppercase tracking-wider">Transfer Line Items</h3>
                   <button
                     type="button"
-                    onClick={handleAddItemRow}
+                    onClick={openPickerForAdd}
                     className="flex items-center gap-1.5 px-3 py-1.5 border border-[#014582] text-[#014582] bg-[#014582]/5 hover:bg-[#014582]/10 text-xs font-semibold rounded-lg transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -911,17 +810,25 @@ export function WarehouseTransfersPage() {
                         formData.items.map((item, index) => (
                           <tr key={index} className="hover:bg-gray-50">
                             <td className="px-3 py-2">
-                              <select
-                                required
-                                value={item.productId}
-                                onChange={(e) => handleProductSelect(index, e.target.value)}
-                                className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-gray-800 focus:ring-2 focus:ring-[#014582] outline-none"
+                              <button
+                                type="button"
+                                onClick={() => openPickerForRow(index)}
+                                className="w-full text-left px-2.5 py-1.5 bg-white border border-gray-200 rounded hover:border-[#014582] focus:ring-2 focus:ring-[#014582] outline-none"
                               >
-                                <option value="">Select Product...</option>
-                                {productList.map(p => (
-                                  <option key={p.id} value={p.id}>{p.name} ({p.sku || 'No SKU'})</option>
-                                ))}
-                              </select>
+                                {item.productId ? (
+                                  <span>
+                                    <span className="block font-semibold text-gray-800">{item.productName}</span>
+                                    <span className="block text-[11px] font-mono text-gray-400">
+                                      {item.productSku || 'No SKU'}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="flex items-center gap-1.5 text-gray-400">
+                                    <Search className="w-3.5 h-3.5" />
+                                    Search product…
+                                  </span>
+                                )}
+                              </button>
                             </td>
                             <td className="px-3 py-2 text-center font-mono">
                               <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
@@ -1011,7 +918,7 @@ export function WarehouseTransfersPage() {
                   className="flex items-center gap-2 px-5 py-2 bg-[#014582] hover:bg-[#01366a] disabled:opacity-50 text-white text-sm font-semibold rounded-lg shadow-lg shadow-[#014582]/25 transition-all"
                 >
                   {submittingAction && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Create Transfer
+                  Transfer Stock
                 </button>
               </div>
             </form>
@@ -1041,37 +948,6 @@ export function WarehouseTransfersPage() {
 
             {/* Modal Body */}
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* Stepper Timeline */}
-              <div className="bg-gray-50/80 p-4 rounded-xl border border-gray-100">
-                <div className="flex items-center justify-between text-xs text-gray-500">
-                  {['Draft', 'Confirmed', 'InTransit', 'Received', 'Done'].map((st, idx, arr) => {
-                    const statusOrder = ['Draft', 'Confirmed', 'InTransit', 'Received', 'Done'];
-                    const currentIdx = statusOrder.indexOf(selectedTransfer.status);
-                    const isPassed = currentIdx >= idx;
-                    const isCurrent = selectedTransfer.status === st;
-
-                    return (
-                      <div key={st} className="flex-1 flex items-center">
-                        <div className="flex flex-col items-center">
-                          <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold transition-all ${
-                            isCurrent ? 'bg-[#014582] text-white ring-4 ring-[#014582]/20' :
-                            isPassed ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-500'
-                          }`}>
-                            {isPassed && !isCurrent ? <Check className="w-4 h-4" /> : idx + 1}
-                          </div>
-                          <span className={`mt-1 font-semibold text-[11px] ${isCurrent ? 'text-[#014582]' : isPassed ? 'text-gray-800' : 'text-gray-400'}`}>
-                            {st}
-                          </span>
-                        </div>
-                        {idx < arr.length - 1 && (
-                          <div className={`flex-1 h-1 mx-2 rounded ${isPassed && currentIdx > idx ? 'bg-emerald-600' : 'bg-gray-200'}`} />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
               {/* Information Cards */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
@@ -1108,9 +984,7 @@ export function WarehouseTransfersPage() {
                       <tr>
                         <th className="px-4 py-3">Product</th>
                         <th className="px-4 py-3">SKU</th>
-                        <th className="px-4 py-3 text-center">Requested Qty</th>
-                        <th className="px-4 py-3 text-center">Dispatched Qty</th>
-                        <th className="px-4 py-3 text-center">Received Qty</th>
+                        <th className="px-4 py-3 text-center">Qty</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
@@ -1119,8 +993,6 @@ export function WarehouseTransfersPage() {
                           <td className="px-4 py-3 font-semibold text-gray-800">{item.product?.name || item.productName}</td>
                           <td className="px-4 py-3 font-mono text-gray-500">{item.product?.sku || item.productSku || '—'}</td>
                           <td className="px-4 py-3 text-center font-bold text-gray-900">{item.requestedQty}</td>
-                          <td className="px-4 py-3 text-center text-amber-700 font-bold">{item.dispatchedQty ?? '—'}</td>
-                          <td className="px-4 py-3 text-center text-emerald-700 font-bold">{item.receivedQty ?? '—'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1131,7 +1003,7 @@ export function WarehouseTransfersPage() {
               {/* Audit / History Trail */}
               {selectedTransfer.history && selectedTransfer.history.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Workflow Audit Trail</h3>
+                  <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">History</h3>
                   <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 space-y-3">
                     {selectedTransfer.history.map(h => (
                       <div key={h.id} className="flex items-start gap-3 text-xs border-l-2 border-[#014582] pl-3 py-0.5">
@@ -1149,150 +1021,33 @@ export function WarehouseTransfersPage() {
               )}
             </div>
 
-            {/* Modal Footer with Actions */}
             <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-between bg-gray-50/50">
               <div className="text-xs text-gray-500">
                 Created by <span className="text-gray-800 font-semibold">{selectedTransfer.creator?.name || 'User'}</span>
               </div>
-              <div className="flex items-center gap-2">
-                {selectedTransfer.status === 'Draft' && (
-                  <button
-                    onClick={() => executeTransferAction(selectedTransfer.id, 'confirm')}
-                    className="px-4 py-2 bg-[#014582] hover:bg-[#01366a] text-white text-xs font-semibold rounded-lg shadow-md shadow-[#014582]/20"
-                  >
-                    Confirm Transfer
-                  </button>
-                )}
-                {selectedTransfer.status === 'Confirmed' && (
-                  <button
-                    onClick={() => openActionModal(selectedTransfer, 'dispatch')}
-                    className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shadow-md shadow-amber-600/20"
-                  >
-                    Dispatch Stock
-                  </button>
-                )}
-                {selectedTransfer.status === 'InTransit' && (
-                  <button
-                    onClick={() => openActionModal(selectedTransfer, 'receive')}
-                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg shadow-md shadow-purple-600/20"
-                  >
-                    Receive Stock
-                  </button>
-                )}
-                {selectedTransfer.status === 'Received' && (
-                  <button
-                    onClick={() => executeTransferAction(selectedTransfer.id, 'complete')}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-md shadow-emerald-600/20"
-                  >
-                    Complete Transfer
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── ACTION DIALOG MODALS (DISPATCH / RECEIVE / CANCEL) ───── */}
-      {actionModal.isOpen && actionModal.transfer && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-gray-100 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
-            {/* Title */}
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="font-bold text-gray-900 text-lg capitalize">
-                {actionModal.type === 'dispatch' && 'Dispatch Transfer Stock'}
-                {actionModal.type === 'receive' && 'Receive Transfer Stock'}
-                {actionModal.type === 'cancel' && 'Cancel Transfer'}
-              </h3>
               <button
-                onClick={() => setActionModal({ isOpen: false, type: null, transfer: null })}
-                className="text-gray-400 hover:text-gray-600"
+                type="button"
+                onClick={() => setIsDetailOpen(false)}
+                className="px-4 py-2 border border-gray-200 hover:bg-white text-gray-600 text-xs font-semibold rounded-lg"
               >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Body per type */}
-            {actionModal.type === 'dispatch' && (
-              <p className="text-sm text-gray-600">
-                Dispatching will deduct stock from <span className="text-amber-700 font-semibold">{actionModal.transfer.fromLocation?.name}</span> and update status to <span className="text-amber-700 font-semibold">InTransit</span>.
-              </p>
-            )}
-
-            {actionModal.type === 'receive' && (
-              <div className="space-y-3">
-                <p className="text-xs font-medium text-gray-500">Specify received quantity for each item:</p>
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {actionModal.transfer.items.map(item => (
-                    <div key={item.id} className="flex items-center justify-between text-xs bg-gray-50 p-2.5 rounded-xl border border-gray-200">
-                      <div>
-                        <p className="font-bold text-gray-800">{item.product?.name || item.productName}</p>
-                        <p className="text-gray-500">Dispatched: {item.dispatchedQty ?? item.requestedQty}</p>
-                      </div>
-                      <input
-                        type="number"
-                        min={0}
-                        max={item.dispatchedQty ?? item.requestedQty}
-                        value={item.id ? (receiveQtyMap[item.id] ?? (item.dispatchedQty ?? item.requestedQty)) : 0}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value) || 0;
-                          if (item.id) {
-                            setReceiveQtyMap(p => ({ ...p, [item.id!]: val }));
-                          }
-                        }}
-                        className="w-20 text-center py-1 bg-white border border-gray-300 rounded font-bold text-emerald-700 focus:ring-2 focus:ring-[#014582] outline-none"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {actionModal.type === 'cancel' && (
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Reason for Cancellation</label>
-                <textarea
-                  rows={3}
-                  placeholder="Enter reason..."
-                  value={cancelReasonText}
-                  onChange={(e) => setCancelReasonText(e.target.value)}
-                  className="w-full p-2.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-800 focus:ring-2 focus:ring-[#014582] outline-none"
-                />
-              </div>
-            )}
-
-            {/* Footer Buttons */}
-            <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">
-              <button
-                onClick={() => setActionModal({ isOpen: false, type: null, transfer: null })}
-                className="px-4 py-2 border border-gray-200 hover:bg-gray-50 text-gray-600 text-xs font-semibold rounded-lg"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={submittingAction}
-                onClick={() => {
-                  if (actionModal.type === 'dispatch') {
-                    executeTransferAction(actionModal.transfer!.id, 'dispatch');
-                  } else if (actionModal.type === 'receive') {
-                    const receivedItems = Object.entries(receiveQtyMap).map(([id, receivedQty]) => ({
-                      id,
-                      receivedQty,
-                    }));
-                    executeTransferAction(actionModal.transfer!.id, 'receive', { items: receivedItems });
-                  } else if (actionModal.type === 'cancel') {
-                    executeTransferAction(actionModal.transfer!.id, 'cancel', { cancelReason: cancelReasonText });
-                  }
-                }}
-                className="flex items-center gap-2 px-4 py-2 bg-[#014582] hover:bg-[#01366a] text-white text-xs font-semibold rounded-lg shadow-md shadow-[#014582]/20"
-              >
-                {submittingAction && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Confirm Action
+                Close
               </button>
             </div>
           </div>
         </div>
       )}
+
+      <ProductPickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        locationId={formData.fromLocationId || undefined}
+        excludeProductIds={formData.items.map((i) => i.productId).filter(Boolean)}
+        title="Select product to transfer"
+        onSelect={(prod) => {
+          void applyPickedProduct(prod);
+          setPickerOpen(false);
+        }}
+      />
     </div>
   );
 }

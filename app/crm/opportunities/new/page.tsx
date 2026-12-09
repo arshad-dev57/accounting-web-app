@@ -99,9 +99,9 @@ export default function NewOpportunityPage() {
   useEffect(() => {
     setEmployeeSizes(getEmployeeSizeOptions(NO_OF_EMPLOYEES));
     Promise.all([
-      getAccounts({ limit: 200 }).catch(() => ({ accounts: [], total: 0, page: 1, limit: 200, pages: 1 })),
-      getContacts({ limit: 200 }).catch(() => ({ contacts: [], total: 0, page: 1, limit: 200, pages: 1 })),
-      getLeads({ limit: 200 }).catch(() => ({ leads: [], total: 0, page: 1, limit: 200, pages: 1 })),
+      getAccounts({ limit: 50 }).catch(() => ({ accounts: [], total: 0, page: 1, limit: 50, pages: 1 })),
+      getContacts({ limit: 50 }).catch(() => ({ contacts: [], total: 0, page: 1, limit: 50, pages: 1 })),
+      getLeads({ limit: 50 }).catch(() => ({ leads: [], total: 0, page: 1, limit: 50, pages: 1 })),
       getLeadSources().catch(() => []),
       getOpportunityTypes().catch(() => []),
       getSalesStages().catch(() => []),

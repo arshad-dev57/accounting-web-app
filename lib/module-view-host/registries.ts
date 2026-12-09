@@ -198,6 +198,7 @@ export const PURCHASES_KEEP_ALIVE_ROUTES = [
   '/purchases/installments',
   '/purchases/payments',
   '/purchases/returns',
+  '/purchases/credit-notes',
   '/purchases/refunds',
 ] as const;
 
@@ -215,6 +216,7 @@ export const purchasesViewHostConfig: ModuleViewHostConfig = {
     '/purchases/installments': loader(() => import('@/purchases/installments/page'), 'default'),
     '/purchases/payments': loader(() => import('@/purchases/payments/page'), 'PurchasePaymentsPage'),
     '/purchases/returns': loader(() => import('@/purchases/returns/page'), 'PurchaseReturnsPage'),
+    '/purchases/credit-notes': loader(() => import('@/purchases/credit-notes/page'), 'PurchaseCreditNotesPage'),
     '/purchases/refunds': loader(() => import('@/purchases/refunds/page'), 'PurchaseRefundsPage'),
   },
 };

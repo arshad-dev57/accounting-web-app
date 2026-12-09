@@ -100,6 +100,19 @@ export interface Product {
   images?: string[];
   qrCode?: string;
   volume?: number;
+  itemType?: string;
+  trackInventory?: boolean;
+  allowFractionalQty?: boolean;
+  purchaseUnitName?: string;
+  purchaseConversionFactor?: number;
+  openingStockPosted?: boolean;
+  warehouseStocks?: Array<{
+    locationId: string;
+    locationName: string;
+    locationCode?: string;
+    currentStock: number;
+    availableStock?: number;
+  }>;
 }
 
 export interface ProductListResponse {
@@ -136,6 +149,10 @@ export function normalizeProduct(raw: any): Product {
     barcodeNumber: raw.barcodeNumber || raw.barcode?.number || '',
     stockUnit: raw.stockUnit || raw.stockUnitName || 'Pcs',
     stockUnitName: raw.stockUnitName || raw.stockUnit || 'Pcs',
+    salesUnit: raw.salesUnit || raw.salesUnitName || raw.stockUnit || raw.stockUnitName || 'Pcs',
+    salesUnitName: raw.salesUnitName || raw.salesUnit || raw.stockUnitName || raw.stockUnit || 'Pcs',
+    purchaseUnit: raw.purchaseUnit || raw.purchaseUnitName || raw.stockUnit || raw.stockUnitName || 'Pcs',
+    purchaseUnitName: raw.purchaseUnitName || raw.purchaseUnit || raw.stockUnitName || raw.stockUnit || 'Pcs',
     currency: raw.currency || raw.currencyCode || 'PKR',
     currencyCode: raw.currencyCode || raw.currency || 'PKR',
     brand: raw.brand || raw.brandName || '',
@@ -201,20 +218,28 @@ export const productService = {
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
     locationId?: string;
+    scope?: string;
   } = {}): Promise<ProductListResponse> => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        query.append(key, String(value));
-      }
+      if (value === undefined || value === null || value === '') return;
+      if (key === 'locationId' && (value === 'all' || value === '__all__')) return;
+      query.append(key, String(value));
     });
     const url = `/api/warehouse/products${query.toString() ? `?${query.toString()}` : ''}`;
     const response = await apiClient.get(url);
     if (!response.success) throw new Error(response.message || 'Failed to fetch products');
     const body = response.data || {};
+    const rows = Array.isArray(body)
+      ? body
+      : Array.isArray(body.data)
+        ? body.data
+        : Array.isArray(body.data?.data)
+          ? body.data.data
+          : [];
     return {
       ...body,
-      data: (body.data || []).map(normalizeProduct),
+      data: rows.map(normalizeProduct),
       pagination: body.pagination || {
         page: params.page || 1,
         limit: params.limit || 20,

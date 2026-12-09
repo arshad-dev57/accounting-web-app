@@ -130,7 +130,7 @@ export default function ContactDetailPage({
 
   useEffect(() => {
     fetchContact();
-    getAccounts({ limit: 200 })
+    getAccounts({ limit: 50 })
       .then((r) => setAccounts(r.accounts ?? []))
       .catch(() => {});
   }, [fetchContact]);

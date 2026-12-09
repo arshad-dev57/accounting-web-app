@@ -22,7 +22,7 @@ import { type Supplier } from '../../api/supplier/route';
 import { ProductTaxFields } from '../../../components/TaxRateSelect';
 import QuickAddSelect from '../../../components/QuickAddSelect';
 import { useLocation } from '@/lib/location-context';
-import { locationService } from '@/lib/location-service';
+import { locationService, ALL_LOCATIONS_VALUE, type Location } from '@/lib/location-service';
 import { useCurrency } from '@/lib/currency-context';
 import { useHardwareBarcodeScanner } from '@/lib/use-hardware-scanner';
 import { BarcodeScannerModal } from '@/lib/barcode-scanner-modal';
@@ -775,6 +775,10 @@ function ProductList({
   selectedCategory, setSelectedCategory, selectedStatus, setSelectedStatus,
   onPageChange, onPageSizeChange, onAddClick, onEditClick, onDeleteClick, onViewClick,
   onScanClick, categories, locationName,
+  locations = [],
+  warehouseId = '',
+  onWarehouseChange,
+  showWarehouseFilter = true,
 }: {
   products: Product[];
   loading: boolean;
@@ -794,14 +798,21 @@ function ProductList({
   onScanClick: () => void;
   categories: Category[];
   locationName?: string;
+  locations?: Location[];
+  warehouseId?: string;
+  onWarehouseChange?: (id: string) => void;
+  showWarehouseFilter?: boolean;
 }) {
   const { formatAmount } = useCurrency();
+  const showAllWarehouses =
+    !warehouseId || warehouseId === ALL_LOCATIONS_VALUE;
   const statusOptions = [
     { label: 'All Products', value: 'all' },
-    { label: 'In Stock (here)', value: 'in' },
-    { label: 'Out of Stock (here)', value: 'out' },
-    { label: 'Low Stock (here)', value: 'low' },
+    { label: showAllWarehouses ? 'In Stock' : 'In Stock (here)', value: 'in' },
+    { label: showAllWarehouses ? 'Out of Stock' : 'Out of Stock (here)', value: 'out' },
+    { label: showAllWarehouses ? 'Low Stock' : 'Low Stock (here)', value: 'low' },
   ];
+  const tableCols = showAllWarehouses ? 12 : 11;
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -855,6 +866,23 @@ function ProductList({
             </select>
             <ChevronDown className="absolute right-2 md:right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 text-gray-400 pointer-events-none" />
           </div>
+          {showWarehouseFilter && (
+            <div className="relative flex-1 sm:flex-none min-w-[160px]">
+              <select
+                value={warehouseId || ALL_LOCATIONS_VALUE}
+                onChange={(e) => onWarehouseChange?.(e.target.value)}
+                className="appearance-none w-full px-3 md:px-4 py-1.5 md:py-2 pr-8 md:pr-10 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
+              >
+                <option value={ALL_LOCATIONS_VALUE}>All warehouses</option>
+                {locations.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.name}{loc.code ? ` (${loc.code})` : ''}
+                  </option>
+                ))}
+              </select>
+              <MapPin className="absolute right-2 md:right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 text-gray-400 pointer-events-none" />
+            </div>
+          )}
           <div className="relative flex-1 sm:flex-none min-w-[100px]">
             <select
               value={selectedStatus}
@@ -888,18 +916,23 @@ function ProductList({
                 <th className="text-right px-3 md:px-4 py-3 text-[9px] md:text-[10px] font-bold text-gray-500 uppercase tracking-widest">
                   Stock{locationName ? <span className="block text-[8px] normal-case font-normal text-gray-400">{locationName}</span> : ''}
                 </th>
+                {showAllWarehouses && (
+                  <th className="text-left px-3 md:px-4 py-3 text-[9px] md:text-[10px] font-bold text-gray-500 uppercase tracking-widest min-w-[140px]">
+                    Warehouse
+                  </th>
+                )}
                 <th className="text-left px-3 md:px-4 py-3 text-[9px] md:text-[10px] font-bold text-gray-500 uppercase tracking-widest">Status</th>
                 <th className="text-center px-3 md:px-4 py-3 text-[9px] md:text-[10px] font-bold text-gray-500 uppercase tracking-widest">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={10} className="text-center py-8 md:py-12">
+                <tr><td colSpan={tableCols} className="text-center py-8 md:py-12">
                   <Loader2 className="w-6 h-6 md:w-8 md:h-8 mx-auto text-[#014582] animate-spin" />
                   <p className="mt-2 text-xs md:text-sm text-gray-500">Loading...</p>
                 </td></tr>
               ) : products.length === 0 ? (
-                <tr><td colSpan={10} className="text-center py-8 md:py-12 text-gray-400">
+                <tr><td colSpan={tableCols} className="text-center py-8 md:py-12 text-gray-400">
                   <Package className="w-8 h-8 md:w-12 md:h-12 mx-auto mb-2 md:mb-3 text-gray-300" />
                   <p className="text-sm md:text-lg font-medium text-gray-500">No products found</p>
                   <p className="text-xs md:text-sm text-gray-400">Try adjusting your search or filters</p>
@@ -997,6 +1030,32 @@ function ProductList({
                         )}
                       </div>
                     </td>
+                    {showAllWarehouses && (
+                      <td className="px-3 md:px-4 py-2.5">
+                        {(() => {
+                          const rows = (product.warehouseStocks || []).filter(
+                            (s) => Number(s.currentStock) !== 0
+                          );
+                          if (!rows.length) {
+                            return <span className="text-[10px] text-gray-400">No warehouse stock</span>;
+                          }
+                          return (
+                            <div className="flex flex-col gap-0.5">
+                              {rows.map((s) => (
+                                <span
+                                  key={s.locationId}
+                                  className="inline-flex items-center gap-1 text-[9px] md:text-[10px] text-gray-700 bg-slate-50 ring-1 ring-slate-200 px-1.5 py-0.5 rounded w-fit"
+                                >
+                                  <MapPin className="w-2.5 h-2.5 text-[#014582] flex-shrink-0" />
+                                  <span className="font-medium truncate max-w-[110px]">{s.locationName}</span>
+                                  <span className="font-bold text-[#014582]">{Number(s.currentStock).toLocaleString()}</span>
+                                </span>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                      </td>
+                    )}
                     <td className="px-3 md:px-4 py-2.5">
                       <span className={`inline-flex items-center gap-1 text-[9px] md:text-[10px] font-bold px-2 py-1 rounded-full ${
                         isOutOfStock ? 'bg-red-50 text-red-700 ring-1 ring-red-200' :
@@ -2536,7 +2595,7 @@ export default function ProductsPage({
   const productsBasePath =
     detailBasePath ||
     (pathname?.startsWith('/purchases') ? '/purchases/products' : '/warehouse/products');
-  const { selectedLocationId, selectedLocation, locationIdForApi, isAllLocations } = useLocation();
+  const { selectedLocationId, selectedLocation, locationIdForApi, isAllLocations, locations, setSelectedLocationId } = useLocation();
   const effectiveLocationIdForApi = companyWide ? '' : locationIdForApi;
   const effectiveIsAllLocations = companyWide || isAllLocations;
   const [products, setProducts] = useState<Product[]>([]);
@@ -2576,7 +2635,10 @@ export default function ProductsPage({
   }, [companyWide, selectedLocationId]);
 
   const fetchProducts = useCallback(async () => {
-    if (!companyWide && !selectedLocationId) return;
+    if (!companyWide && !selectedLocationId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const categoryIds = resolveProductCategoryIds(selectedCategory, categories);
@@ -2761,6 +2823,10 @@ export default function ProductsPage({
         onScanClick={() => setShowScanner(true)}
         categories={categories}
         locationName={companyWide || effectiveIsAllLocations ? 'All warehouses' : selectedLocation?.name}
+        locations={locations}
+        warehouseId={companyWide ? ALL_LOCATIONS_VALUE : selectedLocationId || ALL_LOCATIONS_VALUE}
+        onWarehouseChange={setSelectedLocationId}
+        showWarehouseFilter={!companyWide}
       />
     </div>
   );

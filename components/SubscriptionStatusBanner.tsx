@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Crown, ArrowRight } from 'lucide-react';
 import {
-  fetchSubscriptionStatus,
+  isSubscriptionCheckFresh,
+  readCachedSubscription,
   type SubscriptionSnapshot,
 } from '../lib/subscription-service';
 import { usePermissions } from '../lib/usePermissions';
@@ -26,25 +27,21 @@ export default function SubscriptionStatusBanner() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const token = localStorage.getItem('auth_token');
-        if (!token) {
-          setReady(true);
-          return;
-        }
-        const data = await fetchSubscriptionStatus();
-        if (!cancelled) setSnapshot(data);
-      } catch {
-        /* keep silent — banner is informational */
-      } finally {
-        if (!cancelled) setReady(true);
+    // Display from local cache only — no extra subscription API on dashboard
+    try {
+      const token = localStorage.getItem('auth_token');
+      if (!token) {
+        setReady(true);
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+      if (isSubscriptionCheckFresh() || localStorage.getItem('has_active_subscription') !== null) {
+        setSnapshot(readCachedSubscription());
+      }
+    } catch {
+      /* keep silent — banner is informational */
+    } finally {
+      setReady(true);
+    }
   }, []);
 
   if (permLoading || !isAdmin || !ready || !snapshot) return null;

@@ -29,7 +29,6 @@ import { BrandHeader } from './BrandHeader';
 import { CollapsibleSidebar } from './CollapsibleSidebar';
 import { performLogout } from '../lib/auth-logout';
 import {
-  fetchSubscriptionCapacity,
   isPosOnlyTier,
   readCachedProductTier,
   readCachedSubscription,
@@ -55,28 +54,14 @@ export function MainHubSidebar({ activePath = '/dashboard' }: { activePath?: str
   );
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const fromCache = isPosOnlyTier(
+    // Use local subscription cache only — no capacity API on every hub mount.
+    setPosOnly(
+      isPosOnlyTier(
         readCachedProductTier() || cached.productTier,
         cached.subscription.plan,
         cached.hasAccess
-      );
-      if (!cancelled) setPosOnly(fromCache);
-
-      try {
-        const cap = await fetchSubscriptionCapacity();
-        if (cancelled || !cap.success || !cap.data) return;
-        setPosOnly(
-          isPosOnlyTier(cap.data.productTier, cap.data.subscriptionPlan, true)
-        );
-      } catch {
-        /* keep cached */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+      )
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

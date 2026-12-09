@@ -61,6 +61,8 @@ interface OrderItem {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  /** Sales / stock UOM label (e.g. Kg, Pcs) */
+  unit?: string;
   taxRate?: number;
   taxAmount?: number;
   /** When true, keep typed price; do not overwrite from customer pricing. */
@@ -70,6 +72,39 @@ interface OrderItem {
   currencyCode?: string;
   minOrderQty?: number;
   pricingWarnings?: string[];
+  notes?: string;
+}
+
+/** Parse decimal qty (Kg etc.) — never use parseInt for order quantities. */
+function parseQty(value: unknown, fallback = 0): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const n = parseFloat(String(value ?? '').replace(/,/g, ''));
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function productUom(product: any): string {
+  return (
+    product?.salesUnitName ||
+    product?.salesUnit ||
+    product?.stockUnitName ||
+    product?.stockUnit ||
+    'Pcs'
+  );
+}
+
+function parseUomFromNotes(notes?: string | null): string | null {
+  if (!notes) return null;
+  const m = String(notes).match(/__UOM__:([^\n]+)/);
+  return m ? m[1].trim() : null;
+}
+
+function withUomNotes(unit?: string, existingNotes?: string | null): string {
+  const base = String(existingNotes || '')
+    .replace(/__UOM__:[^\n]*/g, '')
+    .trim();
+  const uom = (unit || '').trim();
+  if (!uom) return base;
+  return base ? `${base}\n__UOM__:${uom}` : `__UOM__:${uom}`;
 }
 
 interface Address {
@@ -140,6 +175,10 @@ interface Product {
   currentStock: number;
   taxRate?: number;
   taxType?: string;
+  stockUnit?: string;
+  stockUnitName?: string;
+  salesUnit?: string;
+  salesUnitName?: string;
 }
 
 const normalizeId = (item: any) => ({
@@ -885,8 +924,8 @@ function OrderDetailModal({
               <table className="w-full text-sm">
                 <thead className="bg-gray-50">
                   <tr>
-                    {['Product', 'SKU', 'Qty', 'Price', 'Tax', 'Total'].map((h) => (
-                      <th key={h} className={`px-4 py-2 text-xs font-semibold text-gray-500 ${h === 'Product' || h === 'SKU' ? 'text-left' : 'text-right'}`}>{h}</th>
+                    {['Product', 'SKU', 'Qty', 'UOM', 'Price', 'Tax', 'Total'].map((h) => (
+                      <th key={h} className={`px-4 py-2 text-xs font-semibold text-gray-500 ${h === 'Product' || h === 'SKU' || h === 'UOM' ? 'text-left' : 'text-right'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -896,6 +935,9 @@ function OrderDetailModal({
                       <td className="px-4 py-2">{item.productName}</td>
                       <td className="px-4 py-2 font-mono text-xs">{item.sku}</td>
                       <td className="px-4 py-2 text-right">{item.quantity}</td>
+                      <td className="px-4 py-2 text-left text-xs font-semibold text-gray-600">
+                        {parseUomFromNotes((item as any).notes) || (item as any).unit || 'Pcs'}
+                      </td>
                       <td className="px-4 py-2 text-right">{formatAmount(Number(item.unitPrice))}</td>
                       <td className="px-4 py-2 text-right text-gray-600">
                         {item.taxRate ? `${item.taxRate}%` : '—'}
@@ -1074,16 +1116,25 @@ function CreateOrderForm({
     setSameAsShipping(
       JSON.stringify(order.shippingAddress || {}) === JSON.stringify(order.billingAddress || {})
     );
-    setOrderItems((order.items || []).map((item) => ({
-      productId: String(item.productId || ''),
-      productName: item.productName,
-      sku: item.sku,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      totalPrice: item.totalPrice,
-      taxRate: item.taxRate,
-      taxAmount: item.taxAmount,
-    })));
+    setOrderItems((order.items || []).map((item) => {
+      const unit =
+        parseUomFromNotes((item as any).notes) ||
+        (item as any).unit ||
+        productUom(item) ||
+        'Pcs';
+      return {
+        productId: String(item.productId || ''),
+        productName: item.productName,
+        sku: item.sku,
+        quantity: parseQty(item.quantity, 0),
+        unitPrice: item.unitPrice,
+        totalPrice: item.totalPrice,
+        unit,
+        taxRate: item.taxRate,
+        taxAmount: item.taxAmount,
+        notes: (item as any).notes,
+      };
+    }));
     setPriority(order.priority || 'Medium');
     setSource(order.source || 'Direct');
     setSalesPerson(order.salesPerson || '');
@@ -1152,7 +1203,7 @@ function CreateOrderForm({
       try {
         setLoadingProducts(true);
         const pd = await productService.getProducts({
-          limit: 500,
+          limit: 100,
         });
         if (cancelled) return;
         const list = (pd.data || []).map(normalizeId);
@@ -1190,13 +1241,13 @@ function CreateOrderForm({
   }, []);
 
   const lineWithTax = (item: OrderItem): OrderItem => {
-    const qty = typeof item.quantity === 'number' ? item.quantity : (parseInt(item.quantity as any, 10) || 0);
+    const qty = parseQty(item.quantity, 0);
     const tax = computeTaxLine(qty, item.unitPrice, 0, item.taxRate || 0, pricingModel);
     return { ...item, taxAmount: tax.taxAmount, totalPrice: item.unitPrice * qty };
   };
 
   const lineTotal = (item: OrderItem) => {
-    const qty = typeof item.quantity === 'number' ? item.quantity : (parseInt(item.quantity as any, 10) || 0);
+    const qty = parseQty(item.quantity, 0);
     return computeTaxLine(qty, item.unitPrice, 0, item.taxRate || 0, pricingModel).lineTotal;
   };
 
@@ -1213,7 +1264,7 @@ function CreateOrderForm({
     : products;
 
   const subtotal = orderItems.reduce((s, i) => {
-    const q = typeof i.quantity === 'number' ? i.quantity : (parseInt(i.quantity as any, 10) || 0);
+    const q = parseQty(i.quantity, 0);
     return s + i.unitPrice * q;
   }, 0);
   const taxTotal = orderItems.reduce((s, i) => s + (i.taxAmount || 0), 0);
@@ -1370,10 +1421,7 @@ function CreateOrderForm({
       };
     }
     const unitPrice = Number(resolved.unitPrice);
-    const qty =
-      typeof line.quantity === 'number'
-        ? line.quantity
-        : parseInt(String(line.quantity), 10) || 1;
+    const qty = parseQty(line.quantity, 1);
     return lineWithTax({
       ...line,
       unitPrice,
@@ -1421,10 +1469,7 @@ function CreateOrderForm({
           customerId,
           lines: lines.map((l) => ({
             productId: l.productId,
-            quantity:
-              typeof l.quantity === 'number'
-                ? l.quantity
-                : parseInt(String(l.quantity), 10) || 1,
+            quantity: parseQty(l.quantity, 1),
           })),
         });
         const byProduct = new Map(resolved.map((r) => [r.productId, r]));
@@ -1523,6 +1568,7 @@ function CreateOrderForm({
         quantity: qty,
         unitPrice,
         totalPrice: unitPrice * qty,
+        unit: productUom(product),
         taxRate: resolved?.taxRate != null && Number(resolved.taxRate) > 0
           ? Number(resolved.taxRate)
           : taxRate,
@@ -1600,6 +1646,7 @@ function CreateOrderForm({
             quantity: 1,
             unitPrice,
             totalPrice: unitPrice,
+            unit: productUom(product),
             taxRate:
               resolved?.taxRate != null && Number(resolved.taxRate) > 0
                 ? Number(resolved.taxRate)
@@ -1656,13 +1703,13 @@ function CreateOrderForm({
 
   const handleUpdateQty = (i: number, rawValue: string) => {
     const updated = [...orderItems];
-    if (rawValue === '') {
+    if (rawValue === '' || rawValue === '.') {
       updated[i] = { ...updated[i], quantity: '' as any };
       setOrderItems(updated);
       return;
     }
-    const parsed = parseInt(rawValue, 10);
-    if (isNaN(parsed)) {
+    const parsed = parseQty(rawValue, NaN);
+    if (!Number.isFinite(parsed)) {
       updated[i] = { ...updated[i], quantity: '' as any };
       setOrderItems(updated);
       return;
@@ -1674,12 +1721,18 @@ function CreateOrderForm({
     let qty = Math.max(0, parsed);
     if (stock !== Infinity && qty > stock) {
       qty = stock;
-      setFormError(`Quantity for ${item.productName} cannot exceed available stock (${stock}).`);
+      setFormError(
+        `Quantity for ${item.productName} cannot exceed available stock (${stock}${item.unit ? ` ${item.unit}` : ''}).`
+      );
     } else {
       setFormError('');
     }
 
-    const withQty = lineWithTax({ ...updated[i], quantity: qty });
+    const withQty = lineWithTax({
+      ...updated[i],
+      quantity: qty,
+      unit: updated[i].unit || (prod ? productUom(prod) : 'Pcs'),
+    });
     updated[i] = withQty;
     setOrderItems(updated);
 
@@ -1698,19 +1751,26 @@ function CreateOrderForm({
   };
 
   const handleBlurQty = (i: number, rawValue: string) => {
-    const parsed = parseInt(rawValue, 10);
+    const parsed = parseQty(rawValue, NaN);
     const item = orderItems[i];
     const prod = products.find((p) => getNormalizedId(p) === String(item?.productId));
     const stock = prod?.currentStock !== undefined ? prod.currentStock : Infinity;
 
-    let qty = isNaN(parsed) || parsed < 1 ? 1 : parsed;
+    // Allow fractional UOM (e.g. 0.5 Kg); only reject empty / non-positive
+    let qty = !Number.isFinite(parsed) || parsed <= 0 ? 0.01 : parsed;
     if (stock !== Infinity && qty > stock) {
       qty = stock;
-      setFormError(`Quantity for ${item?.productName || 'product'} cannot exceed available stock (${stock}).`);
+      setFormError(
+        `Quantity for ${item?.productName || 'product'} cannot exceed available stock (${stock}${item?.unit ? ` ${item.unit}` : ''}).`
+      );
     }
 
     const updated = [...orderItems];
-    updated[i] = lineWithTax({ ...updated[i], quantity: qty });
+    updated[i] = lineWithTax({
+      ...updated[i],
+      quantity: qty,
+      unit: updated[i].unit || (prod ? productUom(prod) : 'Pcs'),
+    });
     setOrderItems(updated);
 
     if (!updated[i].manualPriceOverride && customerIdForPricing()) {
@@ -1729,10 +1789,7 @@ function CreateOrderForm({
   const handleUpdateUnitPrice = (i: number, raw: string) => {
     const price = parseFloat(raw);
     const updated = [...orderItems];
-    const qty =
-      typeof updated[i].quantity === 'number'
-        ? updated[i].quantity
-        : parseInt(String(updated[i].quantity), 10) || 1;
+    const qty = parseQty(updated[i].quantity, 1);
     updated[i] = lineWithTax({
       ...updated[i],
       unitPrice: Number.isFinite(price) && price >= 0 ? price : 0,
@@ -1780,15 +1837,17 @@ function CreateOrderForm({
         shippingAddress: shippingAddr,
         billingAddress: billingAddr,
         items: orderItems.map((item) => {
-          const parsed = parseInt(item.quantity as any, 10);
-          const cleanQty = isNaN(parsed) || parsed < 1 ? 1 : parsed;
-          const taxed = lineWithTax({ ...item, quantity: cleanQty });
+          const cleanQty = parseQty(item.quantity, 0);
+          const safeQty = cleanQty > 0 ? cleanQty : 0.01;
+          const taxed = lineWithTax({ ...item, quantity: safeQty });
           return {
             ...taxed,
-            quantity: cleanQty,
+            quantity: safeQty,
             productId: String(item.productId || ''),
             taxRate: taxed.taxRate || 0,
             taxAmount: taxed.taxAmount || 0,
+            unit: item.unit || 'Pcs',
+            notes: withUomNotes(item.unit || 'Pcs', item.notes),
             manualPriceOverride: Boolean(item.manualPriceOverride),
             pricingSource: item.pricingSource || undefined,
             priceSource: item.manualPriceOverride ? 'MANUAL' : item.pricingSource,
@@ -2037,8 +2096,8 @@ function CreateOrderForm({
             <table className="w-full text-sm">
               <thead className="bg-gray-50">
                 <tr>
-                  {['Product', 'SKU', 'Unit Price', 'Qty', 'Tax', 'Total', ''].map((h, i) => (
-                    <th key={i} className={`px-4 py-2 text-xs font-semibold text-gray-500 ${i === 0 || i === 1 ? 'text-left' : 'text-right'}`}>{h}</th>
+                  {['Product', 'SKU', 'UOM', 'Unit Price', 'Qty', 'Tax', 'Total', ''].map((h, i) => (
+                    <th key={i} className={`px-4 py-2 text-xs font-semibold text-gray-500 ${i <= 2 ? 'text-left' : 'text-right'}`}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -2046,13 +2105,16 @@ function CreateOrderForm({
                 {orderItems.map((item, i) => {
                   const prod = products.find((p) => getNormalizedId(p) === String(item.productId));
                   const stock = prod?.currentStock !== undefined ? prod.currentStock : 999999;
+                  const uom = item.unit || (prod ? productUom(prod) : 'Pcs');
 
                   return (
                     <tr key={item.productId || item.sku || `order-item-${i}`} className="border-t border-gray-100 hover:bg-gray-50">
                       <td className="px-4 py-2 font-medium text-gray-800">
                         {item.productName}
                         {stock < 999999 && (
-                          <span className="block text-[11px] text-gray-400">Stock: {stock} available</span>
+                          <span className="block text-[11px] text-gray-400">
+                            Stock: {stock} {uom} available
+                          </span>
                         )}
                         {item.pricingSource === 'CUSTOMER_NEGOTIATED' && (
                           <span className="block text-[10px] font-semibold text-emerald-700">
@@ -2074,6 +2136,9 @@ function CreateOrderForm({
                         )}
                       </td>
                       <td className="px-4 py-2 font-mono text-xs text-gray-500">{item.sku}</td>
+                      <td className="px-4 py-2 text-left text-xs font-semibold text-gray-600 whitespace-nowrap">
+                        {uom}
+                      </td>
                       <td className="px-4 py-2 text-right text-gray-600">
                         <SalesNumberInput
                           min={0}
@@ -2083,14 +2148,19 @@ function CreateOrderForm({
                           className="w-24 px-2 py-1 border border-gray-200 rounded text-sm focus:ring-2 focus:ring-[#014582] outline-none text-right inline-block"
                         />
                       </td>
-                      <td className="px-4 py-2 text-right min-w-[100px]">
-                        <SalesNumberInput
-                          min={1}
-                          max={stock}
-                          value={typeof item.quantity === 'number' ? item.quantity : 1}
-                          onChange={(val) => handleUpdateQty(i, String(val))}
-                          className="w-20 px-2 py-1 border border-gray-200 rounded text-sm focus:ring-2 focus:ring-[#014582] outline-none text-center inline-block"
-                        />
+                      <td className="px-4 py-2 text-right min-w-[110px]">
+                        <div className="inline-flex items-center gap-1 justify-end">
+                          <SalesNumberInput
+                            min={0}
+                            max={stock}
+                            step="any"
+                            allowDecimals
+                            value={typeof item.quantity === 'number' ? item.quantity : 1}
+                            onChange={(val) => handleUpdateQty(i, String(val))}
+                            className="w-20 px-2 py-1 border border-gray-200 rounded text-sm focus:ring-2 focus:ring-[#014582] outline-none text-center inline-block"
+                          />
+                          <span className="text-[11px] text-gray-500 font-medium">{uom}</span>
+                        </div>
                       </td>
                       <td className="px-4 py-2 text-right min-w-[140px]">
                         <TaxRateSelect
@@ -2122,7 +2192,7 @@ function CreateOrderForm({
               </tbody>
               <tfoot className="bg-gray-50 border-t-2 border-gray-200">
                 <tr>
-                  <td colSpan={5} className="px-4 py-2 text-right text-sm font-semibold text-gray-600">Items Subtotal</td>
+                  <td colSpan={6} className="px-4 py-2 text-right text-sm font-semibold text-gray-600">Items Subtotal</td>
                   <td className="px-4 py-2 text-right font-bold text-gray-800">{formatAmount(subtotal)}</td>
                   <td />
                 </tr>

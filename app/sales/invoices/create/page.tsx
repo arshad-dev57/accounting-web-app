@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
   ArrowLeft, Search, Calendar, Package, Truck, Receipt,
-  CheckCircle, Loader2, X, ChevronLeft, ChevronRight, AlertCircle, Info
+  CheckCircle, Loader2, X, ChevronLeft, ChevronRight, AlertCircle
 } from 'lucide-react';
 import { SalesNumberInput } from '@/components/sales/sales-number-input';
 import { useCurrency } from '@/lib/currency-context';
@@ -286,8 +286,6 @@ export default function CreateInvoicePage() {
     0
   );
   const grandTotal = taxableTotal + totalTax;
-
-  const hasSalesOrderSources = selectedDocs.some((d) => d.type === 'order');
 
   // Submit invoice creation
   const handleSubmitInvoice = async (e: React.FormEvent) => {
@@ -610,19 +608,6 @@ export default function CreateInvoicePage() {
               Deselect All Documents
             </button>
           </div>
-
-          {/* Auto-Delivery Creation Informational Notice */}
-          {hasSalesOrderSources && (
-            <div className="bg-sky-50 border border-sky-200 text-sky-900 rounded-xl p-4 flex items-start gap-3 text-xs">
-              <Info className="w-5 h-5 text-sky-600 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold text-sky-900 text-sm">Auto-Delivery Confirmation Active</p>
-                <p className="mt-0.5 text-sky-800">
-                  For selected Sales Orders that do not have a confirmed delivery yet, a confirmed Sales Delivery will be <strong>automatically created & stock deducted</strong> when this invoice is created.
-                </p>
-              </div>
-            </div>
-          )}
 
           {/* Line Items Selection & Editable Quantities / Prices */}
           <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">

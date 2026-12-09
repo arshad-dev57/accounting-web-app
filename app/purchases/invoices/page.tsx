@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Receipt, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -65,6 +66,7 @@ interface WizardState {
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 
 export default function PurchaseInvoicesPage() {
+  const router = useRouter();
   const [invoices, setInvoices] = useState<PurchaseInvoiceModel[]>([]);
   const [filteredInvoices, setFilteredInvoices] = useState<PurchaseInvoiceModel[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1153,6 +1155,12 @@ export default function PurchaseInvoicesPage() {
             setViewingInvoice(null);
             setCreatePaymentInvoice(inv);
           }}
+          onIssueCredit={(inv: PurchaseInvoiceModel) => {
+            setViewingInvoice(null);
+            router.push(
+              `/purchases/credit-notes?supplierId=${encodeURIComponent(inv.supplierId)}&invoiceId=${encodeURIComponent(inv.id)}`
+            );
+          }}
           formatCurrency={formatCurrency}
           formatDate={formatDate}
           getStatusColor={getStatusColor}
@@ -1232,6 +1240,7 @@ function InvoiceDetailModal({
   onDownloadPDF,
   onSendEmail,
   onCreatePayment,
+  onIssueCredit,
   formatCurrency,
   formatDate,
   getStatusColor,
@@ -1635,6 +1644,15 @@ function InvoiceDetailModal({
             >
               <Banknote className="w-3.5 h-3.5" />
               Record Payment
+            </button>
+          )}
+          {canCreatePayment && !editing && onIssueCredit && (
+            <button
+              onClick={() => onIssueCredit(invoice)}
+              className="px-4 md:px-5 py-2 text-xs md:text-sm font-semibold bg-slate-700 text-white hover:bg-slate-800 rounded-lg transition-all flex items-center justify-center gap-2"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Credit Note
             </button>
           )}
           {invoice.canCancel && (
