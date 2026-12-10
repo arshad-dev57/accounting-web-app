@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom';
 import {
   MoreVertical,
   Eye,
-  Download,
   Send,
   CheckCircle,
   Ban,
@@ -42,8 +41,13 @@ function canCreateGrn(order: PurchaseOrderModel) {
 }
 
 function canCreateInvoice(order: PurchaseOrderModel) {
-  return order.status === 'Approved' || order.status === 'Sent';
+  if (!(order.status === 'Approved' || order.status === 'Sent')) return false;
+  if (order.hasInvoiceRemaining === false) return false;
+  if (order.hasActiveInvoice === true) return false;
+  return true;
 }
+
+export { canCreateInvoice as canCreatePurchaseInvoice };
 
 export default function PurchaseOrderActionsMenu({
   order,
@@ -159,8 +163,8 @@ export default function PurchaseOrderActionsMenu({
     },
     {
       key: 'downloadPdf',
-      label: 'Download PDF',
-      icon: <Download className="w-3.5 h-3.5" />,
+      label: 'Report',
+      icon: <FileText className="w-3.5 h-3.5" />,
       show: true,
     },
     {

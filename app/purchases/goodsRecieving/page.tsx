@@ -16,7 +16,7 @@ import {
   Truck, CalendarDays, Box, Warehouse,
   ClipboardList, ShoppingCart, Store,
   CircleCheck, CircleX, CircleAlert,
-  Receipt, Send, Save, Printer, Download,
+  Receipt, Send, Save, Printer,
   Layers, PackageCheck, TruckIcon, Boxes, Edit3
 } from 'lucide-react';
 import { goodsReceivingService, GoodsReceivingModel, GoodsReceivingStats, PurchaseOrderForReceiving, GRNLineDraft } from '../../api/goodsrecieving/route';
@@ -802,12 +802,14 @@ export default function GoodsReceivingPage() {
                                   key: 'createInvoice',
                                   label: 'Create invoice',
                                   icon: <FileText className="w-3.5 h-3.5" />,
-                                  show: Boolean(grn.confirmedAt),
+                                  show:
+                                    Boolean(grn.confirmedAt) &&
+                                    grn.hasInvoiceRemaining !== false,
                                 },
                                 {
                                   key: 'downloadPdf',
-                                  label: 'Download PDF',
-                                  icon: <Download className="w-3.5 h-3.5" />,
+                                  label: 'Report',
+                                  icon: <FileText className="w-3.5 h-3.5" />,
                                 },
                                 {
                                   key: 'send',
@@ -1329,7 +1331,8 @@ function GRNDetailModal({
 }: any) {
   const canEdit = !grn.confirmedAt && grn.status !== 'Cancelled';
   const canConfirm = !grn.confirmedAt && grn.status !== 'Cancelled';
-  const canCreateInvoice = Boolean(grn.confirmedAt);
+  const canCreateInvoice =
+    Boolean(grn.confirmedAt) && grn.hasInvoiceRemaining !== false;
   const [editing, setEditing] = useState(Boolean(initialEditing) && canEdit);
   const [form, setForm] = useState({
     receivingDate: grn.receivingDate?.slice?.(0, 10) || '',
@@ -1575,10 +1578,10 @@ function GRNDetailModal({
           <button
             onClick={() => onDownloadPDF(grn)}
             disabled={submitting}
-            className="flex-1 min-w-[100px] px-3 py-2 border border-gray-300 text-gray-700 rounded-lg text-xs md:text-sm font-semibold hover:bg-white transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
+            className="flex-1 min-w-[100px] px-3 py-2 border border-[#014582] text-[#014582] rounded-lg text-xs md:text-sm font-semibold hover:bg-[#014582]/5 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" />
-            PDF
+            <FileText className="w-3.5 h-3.5" />
+            Report
           </button>
           <button
             onClick={() => onSendEmail(grn)}

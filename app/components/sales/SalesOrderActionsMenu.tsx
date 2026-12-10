@@ -27,9 +27,9 @@ export function canCreateDelivery(order: Order) {
 
 export function canCreateInvoice(order: Order) {
   if (['Cancelled', 'Draft', 'Returned'].includes(order.orderStatus)) return false;
-  // Fully invoiced (or already paid with nothing left to bill) — hide Create Invoice
-  if (order.hasInvoiceRemaining === false) return false;
-  if (order.paymentStatus === 'Paid' && order.hasInvoiceRemaining !== true) return false;
+  // Require explicit remaining qty from API (false/undefined = already billed / unknown)
+  if (order.hasInvoiceRemaining !== true) return false;
+  if (order.paymentStatus === 'Paid') return false;
   return true;
 }
 

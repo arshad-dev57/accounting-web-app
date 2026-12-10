@@ -17,7 +17,7 @@ import {
   Percent, Box, Warehouse, ClipboardList,
   ShoppingCart, Store, CreditCard, Banknote,
   CircleCheck, CircleX, CircleAlert,
-  Edit3, File, Printer, Download
+  Edit3, File, Printer
 } from 'lucide-react';
 import { purchaseOrderService, PurchaseOrderModel, PurchaseOrderStats, PurchaseOrderStatusCounts, Supplier, Product } from '../../api/purchaseorder/route';
 import { findProductFromScan, useHardwareBarcodeScanner } from '@/lib/use-hardware-scanner';
@@ -2642,7 +2642,10 @@ function OrderDetailModal({
     (order.totalRemainingQty == null
       ? order.receivingStatus !== 'Fully Received'
       : order.totalRemainingQty > 0);
-  const canCreateInvoice = order.status === 'Approved' || order.status === 'Sent';
+  const canCreateInvoice =
+    (order.status === 'Approved' || order.status === 'Sent') &&
+    order.hasInvoiceRemaining !== false &&
+    order.hasActiveInvoice !== true;
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 md:p-4">
       <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden shadow-2xl">
@@ -2844,10 +2847,10 @@ function OrderDetailModal({
               )}
               <button
                 onClick={() => onGenerateInvoice(order)}
-                className="flex-1 min-w-[100px] px-3 md:px-4 py-2 md:py-2.5 bg-purple-500 text-white rounded-lg text-xs md:text-sm font-semibold hover:bg-purple-600 transition-all flex items-center justify-center gap-1.5 md:gap-2"
+                className="flex-1 min-w-[100px] px-3 md:px-4 py-2 md:py-2.5 border border-[#014582] text-[#014582] rounded-lg text-xs md:text-sm font-semibold hover:bg-[#014582]/5 transition-all flex items-center justify-center gap-1.5 md:gap-2"
               >
-                <Download className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                Download PDF
+                <FileText className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                Report
               </button>
               {order.status === 'Draft' && onConfirm && (
                 <button

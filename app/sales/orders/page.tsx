@@ -831,6 +831,10 @@ export function SalesOrdersPage() {
                 }
               : undefined
           }
+          onReport={() => {
+            setShowDetailModal(false);
+            setReportOrder(selectedOrder);
+          }}
         />
       )}
 
@@ -875,12 +879,14 @@ function OrderDetailModal({
   onEdit,
   onCreateDelivery,
   onCreateInvoice,
+  onReport,
 }: {
   order: Order;
   onClose: () => void;
   onEdit?: () => void;
   onCreateDelivery?: (order: Order) => void;
   onCreateInvoice?: (order: Order) => void;
+  onReport?: () => void;
 }) {
   const { formatAmount } = useCurrency();
   return (
@@ -982,8 +988,18 @@ function OrderDetailModal({
             </div>
           )}
 
-          {(onEdit || onCreateDelivery || onCreateInvoice) && (
+          {(onEdit || onCreateDelivery || onCreateInvoice || onReport) && (
             <div className="border-t border-gray-100 pt-4 flex flex-wrap gap-2 justify-end">
+              {onReport && (
+                <button
+                  type="button"
+                  onClick={onReport}
+                  className="flex items-center gap-2 px-4 py-2 border border-[#014582] text-[#014582] rounded-lg text-sm font-semibold hover:bg-[#014582]/5 transition-all"
+                >
+                  <FileText className="w-4 h-4" />
+                  Report
+                </button>
+              )}
               {onCreateDelivery && (
                 <button
                   type="button"

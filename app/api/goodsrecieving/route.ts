@@ -31,6 +31,8 @@ export interface GoodsReceivingModel {
   canConfirm?: boolean;
   canEdit?: boolean;
   canDelete?: boolean;
+  /** False when GRN qty is already fully covered by purchase invoices. */
+  hasInvoiceRemaining?: boolean;
   totalItems: number;
   totalReceivedQty: number;
   totalCumulativeReceivedQty?: number;

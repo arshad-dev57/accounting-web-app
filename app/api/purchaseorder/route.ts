@@ -53,6 +53,9 @@ export interface PurchaseOrderModel {
   totalRemainingQty?: number;
   receivingProgress?: number;
   receivingStatus?: 'Not Received' | 'Partially Received' | 'Fully Received';
+  /** False when an active purchase invoice already exists for this PO. */
+  hasInvoiceRemaining?: boolean;
+  hasActiveInvoice?: boolean;
 }
 
 export interface PurchaseOrderItem {

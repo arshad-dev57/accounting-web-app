@@ -1025,8 +1025,8 @@ export default function PurchaseInvoicesPage() {
                                 },
                                 {
                                   key: 'downloadPdf',
-                                  label: 'Download PDF',
-                                  icon: <Download className="w-3.5 h-3.5" />,
+                                  label: 'Report',
+                                  icon: <FileText className="w-3.5 h-3.5" />,
                                 },
                                 {
                                   key: 'send',
@@ -1576,10 +1576,10 @@ function InvoiceDetailModal({
           </button>
           <button
             onClick={() => onDownloadPDF && onDownloadPDF(invoice)}
-            className="px-4 md:px-5 py-2 text-xs md:text-sm font-semibold border border-purple-500 text-purple-600 hover:bg-purple-50 rounded-lg transition-all flex items-center justify-center gap-2"
+            className="px-4 md:px-5 py-2 text-xs md:text-sm font-semibold border border-[#014582] text-[#014582] hover:bg-[#014582]/5 rounded-lg transition-all flex items-center justify-center gap-2"
           >
-            <Download className="w-3.5 h-3.5" />
-            Download PDF
+            <FileText className="w-3.5 h-3.5" />
+            Report
           </button>
           <button
             onClick={() => onSendEmail && onSendEmail(invoice)}

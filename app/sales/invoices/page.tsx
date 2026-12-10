@@ -506,6 +506,11 @@ export function SalesInvoicesPage({
           }}
           onSaveEdit={handleSaveInvoiceEdit}
           onDownloadPDF={handleDownloadInvoicePDF}
+          onReport={() => {
+            setSelectedInvoice(null);
+            setInvoiceStartEditing(false);
+            setReportInvoice(selectedInvoice);
+          }}
           onCreatePayment={(inv) => {
             setSelectedInvoice(null);
             setInvoiceStartEditing(false);
@@ -544,6 +549,7 @@ function SalesInvoiceDetailModal({
   onClose,
   onSaveEdit,
   onDownloadPDF,
+  onReport,
   onCreatePayment,
   actionLoading,
   formatCurrency,
@@ -554,6 +560,7 @@ function SalesInvoiceDetailModal({
   onClose: () => void;
   onSaveEdit: (id: string, data: Record<string, unknown>) => Promise<void>;
   onDownloadPDF: (invoice: SalesInvoice) => Promise<void>;
+  onReport?: () => void;
   onCreatePayment?: (invoice: SalesInvoice) => void;
   actionLoading: string | null;
   formatCurrency: (value: number) => string;
@@ -837,6 +844,15 @@ function SalesInvoiceDetailModal({
             </button>
           )}
           <button onClick={onClose} className="px-5 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-200 rounded-lg transition-all">Close</button>
+          {onReport && (
+            <button
+              type="button"
+              onClick={onReport}
+              className="px-5 py-2 text-sm font-semibold border border-[#014582] text-[#014582] hover:bg-[#014582]/5 rounded-lg transition-all flex items-center justify-center gap-2"
+            >
+              <FileText className="w-3.5 h-3.5" /> Report
+            </button>
+          )}
           <button
             onClick={() => onDownloadPDF(invoice)}
             disabled={actionLoading === `pdf-${invoice.id}`}

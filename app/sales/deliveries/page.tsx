@@ -150,9 +150,8 @@ export function DeliveriesPage() {
     const confirmed =
       Boolean(delivery.confirmedAt) || delivery.deliveryStatus === 'Delivered';
     if (!confirmed) return false;
-    // Already billed via SO→invoice (or this DN) — no remaining to invoice
-    if (delivery.hasInvoiceRemaining === false) return false;
-    return true;
+    // Already billed via SO→invoice (or this DN) — require explicit remaining flag
+    return delivery.hasInvoiceRemaining === true;
   };
 
   const handleDeliveryAction = (action: string, delivery: Delivery) => {
@@ -605,6 +604,10 @@ export function DeliveriesPage() {
                 }
               : undefined
           }
+          onReport={() => {
+            setShowDetailModal(false);
+            setReportDelivery(selectedDelivery);
+          }}
           actionLoading={actionLoading}
         />
       )}
@@ -636,6 +639,7 @@ function DeliveryDetailModal({
   onSave,
   onConfirm,
   onCreateInvoice,
+  onReport,
   actionLoading,
 }: {
   delivery: Delivery;
@@ -644,13 +648,14 @@ function DeliveryDetailModal({
   onSave: (id: string, data: any) => Promise<void>;
   onConfirm?: (id: string) => void;
   onCreateInvoice?: (delivery: Delivery) => void;
+  onReport?: () => void;
   actionLoading: string | null;
 }) {
   const canEdit = !delivery.confirmedAt;
   const canConfirm = !delivery.confirmedAt && delivery.deliveryStatus !== 'Delivered';
   const canCreateInvoice =
     (Boolean(delivery.confirmedAt) || delivery.deliveryStatus === 'Delivered') &&
-    delivery.hasInvoiceRemaining !== false;
+    delivery.hasInvoiceRemaining === true;
   const [editing, setEditing] = useState(Boolean(initialEditing) && canEdit);
   const [form, setForm] = useState({
     deliveryDate: delivery.deliveryDate?.slice?.(0, 10) || delivery.deliveryDate,
@@ -810,8 +815,17 @@ function DeliveryDetailModal({
             </div>
           </div>
 
-          {(canEdit || canConfirm || (canCreateInvoice && onCreateInvoice)) && (
+          {(canEdit || canConfirm || (canCreateInvoice && onCreateInvoice) || onReport) && (
             <div className="border-t border-gray-100 pt-4 flex flex-wrap gap-3 justify-end">
+              {onReport && !editing && (
+                <button
+                  onClick={onReport}
+                  className="flex items-center gap-2 px-4 py-2 border border-[#014582] text-[#014582] rounded-lg text-sm font-semibold hover:bg-[#014582]/5"
+                >
+                  <FileText className="w-4 h-4" />
+                  Report
+                </button>
+              )}
               {canCreateInvoice && onCreateInvoice && !editing && (
                 <button
                   onClick={() => onCreateInvoice(delivery)}
