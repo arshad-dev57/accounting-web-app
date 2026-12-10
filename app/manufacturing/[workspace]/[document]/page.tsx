@@ -1,8 +1,7 @@
 'use client';
 
-// ERPNext list view for any Manufacturing DocType: the columns, the search fields and the
-// status filter all come from the descriptor the backend serves, so adding a
-// document to the registry gives it a working screen without new frontend code.
+// Manufacturing list view: columns, search, and status filter come from the
+// backend descriptor, so registry documents get a working screen automatically.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -107,7 +106,7 @@ export default function MfgDocumentListPage() {
     setPage(0);
   }, [resource, search, status, from, to, department]);
 
-  // ERPNext Settings (and other singletons) open as a single form, not a list.
+  // Settings (and other singletons) open as a single form, not a list.
   useEffect(() => {
     if (!descriptor?.readOnly || loading || !rows.length) return;
     const id = String(rows[0].id || '');

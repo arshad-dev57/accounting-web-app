@@ -61,6 +61,10 @@ export const stockService = {
     type?: 'all' | 'in' | 'out';
     search?: string;
     locationId?: string;
+    productId?: string;
+    startDate?: string;
+    endDate?: string;
+    order?: 'asc' | 'desc';
   }): Promise<StockMovementResponse> => {
     const query = new URLSearchParams();
     if (params?.page) query.append('page', String(params.page));
@@ -70,7 +74,11 @@ export const stockService = {
     }
     if (params?.search) query.append('search', params.search);
     if (params?.locationId) query.append('locationId', params.locationId);
-    
+    if (params?.productId) query.append('productId', params.productId);
+    if (params?.startDate) query.append('startDate', params.startDate);
+    if (params?.endDate) query.append('endDate', params.endDate);
+    if (params?.order) query.append('order', params.order);
+
     // ✅ Correct path: /api/warehouse/stock/movements
     const url = `/api/warehouse/stock/movements${query.toString() ? `?${query.toString()}` : ''}`;
     const response = await apiClient.get(url);
@@ -94,10 +102,24 @@ export const stockService = {
   },
 
   // ─── Get product history ────────────────────────────────────
-  getProductHistory: async (productId: string, params?: { page?: number; limit?: number }): Promise<StockMovementResponse> => {
+  getProductHistory: async (
+    productId: string,
+    params?: {
+      page?: number;
+      limit?: number;
+      startDate?: string;
+      endDate?: string;
+      locationId?: string;
+      order?: 'asc' | 'desc';
+    }
+  ): Promise<StockMovementResponse & { product?: { id: string; name: string; sku?: string; currentStock?: number; stockUnitName?: string } }> => {
     const query = new URLSearchParams();
     if (params?.page) query.append('page', String(params.page));
     if (params?.limit) query.append('limit', String(params.limit));
+    if (params?.startDate) query.append('startDate', params.startDate);
+    if (params?.endDate) query.append('endDate', params.endDate);
+    if (params?.locationId) query.append('locationId', params.locationId);
+    if (params?.order) query.append('order', params.order);
     // ✅ Correct path: /api/warehouse/stock/history/:productId
     const url = `/api/warehouse/stock/history/${productId}${query.toString() ? `?${query.toString()}` : ''}`;
     const response = await apiClient.get(url);

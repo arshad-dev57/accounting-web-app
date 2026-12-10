@@ -23,10 +23,10 @@ import {
   BarChart3,
   AlertTriangle,
   CalendarClock,
-  FileBarChart,
   Upload,
   Trash2,
   Award,
+  BookOpen,
 } from 'lucide-react';
 import { usePermissions } from '../../lib/usePermissions';
 import { SUBSCRIPTION_PURCHASE_UI_ENABLED } from '../../lib/subscription-ui';
@@ -68,10 +68,10 @@ function useWarehouseTopGroups(): ModuleTopNavGroup[] {
     { label: 'Warehouses', path: '/warehouse/locations', permission: 'products' },
     { label: 'Customers', path: '/warehouse/customers', permission: 'customers' },
     { label: 'Inventory Valuation', path: '/warehouse/inventory-valuation', permission: 'inventory-valuation' },
+    { label: 'Stock Ledger', path: '/warehouse/stock-ledger', permission: 'stock-movement' },
     { label: 'Stock Summary', path: '/warehouse/reports/stock-summary', permission: 'stock-summary' },
     { label: 'Low Stock Report', path: '/warehouse/reports/low-stock', permission: 'low-stock' },
     { label: 'Expiry Report', path: '/warehouse/reports/expiry', permission: 'expiry' },
-    { label: 'All Reports', path: '/warehouse/reports', permission: 'reports' },
     { label: 'Tax Compliance', path: '/tax', permission: 'settings' },
     { label: 'Settings', path: '/warehouse/product-settings', permission: 'settings' },
   ];
@@ -97,10 +97,10 @@ function WarehouseSidebar() {
     { icon: <Warehouse className="w-5 h-5" />, label: 'Warehouses', path: '/warehouse/locations', permission: 'products' },
     { icon: <Users className="w-5 h-5" />, label: 'Customers', path: '/warehouse/customers', permission: 'customers' },
     { icon: <Wallet className="w-5 h-5" />, label: 'Inventory Valuation', path: '/warehouse/inventory-valuation', permission: 'inventory-valuation' },
+    { icon: <BookOpen className="w-5 h-5" />, label: 'Stock Ledger', path: '/warehouse/stock-ledger', permission: 'stock-movement' },
     { icon: <BarChart3 className="w-5 h-5" />, label: 'Stock Summary', path: '/warehouse/reports/stock-summary', permission: 'stock-summary' },
     { icon: <AlertTriangle className="w-5 h-5" />, label: 'Low Stock Report', path: '/warehouse/reports/low-stock', permission: 'low-stock' },
     { icon: <CalendarClock className="w-5 h-5" />, label: 'Expiry Report', path: '/warehouse/reports/expiry', permission: 'expiry' },
-    { icon: <FileBarChart className="w-5 h-5" />, label: 'All Reports', path: '/warehouse/reports', permission: 'reports' },
     { icon: <Settings className="w-5 h-5" />, label: 'Tax Compliance', path: '/tax', permission: 'settings' },
     { icon: <Settings className="w-5 h-5" />, label: 'Settings', path: '/warehouse/product-settings', permission: 'settings' },
     { icon: <CreditCard className="w-5 h-5" />, label: 'Subscription Plans', path: '/plans', permission: '*' },
@@ -113,8 +113,7 @@ function WarehouseSidebar() {
   ];
 
   const isActive = (path: string) =>
-    pathname === path ||
-    (path !== '/warehouse/reports' && pathname.startsWith(`${path}/`));
+    pathname === path || pathname.startsWith(`${path}/`);
 
   // Filter menu items based on permissions
   const filteredMenuItems = menuItems.filter(item => {

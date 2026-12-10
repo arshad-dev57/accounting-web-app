@@ -18,10 +18,12 @@ import {
   type HrRow
 } from '../../../lib/hr-workspace-service';
 import { useDocWorkspace } from '../../../lib/doc-workspace-context';
-import { isVisible, isRequired } from '../../../lib/hr-field-conditions';
+import { isVisible, isRequired, truthy } from '../../../lib/hr-field-conditions';
 
 const NUMBER_TYPES = ['int', 'float', 'currency'];
 const LINK_TYPES = ['link', 'employee', 'multiEmployee', 'userLink', 'account', 'currencyCode', 'costCenter', 'department', 'designation', 'office', 'company', 'holiday'];
+
+const EMPTY_DESCRIPTOR = { fields: [], resource: '' } as unknown as HrDescriptor;
 
 const inputClass =
   'h-8 w-full rounded border border-[#c7c7c7] bg-white px-2.5 text-[12.5px] text-[#171717] outline-none focus:border-[#014582] disabled:bg-[#f3f3f3] disabled:text-[#7c7c7c]';
@@ -29,6 +31,7 @@ const inputClass =
 function initialFieldValue(field: HrField, row?: HrRow | null): unknown {
   const existing = row ? row[field.n] : undefined;
   if (existing !== undefined && existing !== null && existing !== '') {
+    if (field.t === 'date' && typeof existing === 'string') return existing.slice(0, 10);
     if (field.t === 'datetime' && typeof existing === 'string') return existing.slice(0, 16);
     if (field.t === 'time' && typeof existing === 'string') return existing.slice(0, 5);
     return existing;
@@ -37,14 +40,23 @@ function initialFieldValue(field: HrField, row?: HrRow | null): unknown {
   if (field.t === 'keyValue') return {};
   if (['multiSelect', 'multiEmployee'].includes(String(field.t))) return [];
   if (field.t === 'bool') return Boolean(field.d);
-  if (field.d !== undefined && field.d !== null && field.d !== 'today') return field.d;
+  if (field.d === 'today') return new Date().toISOString().slice(0, 10);
+  if (field.d !== undefined && field.d !== null) return field.d;
   if (NUMBER_TYPES.includes(String(field.t))) return '';
   return '';
 }
 
-export function useFormValues(descriptor: HrDescriptor, row?: HrRow | null, isNew = false) {  const build = useCallback(() => {
+export function useFormValues(descriptor: HrDescriptor, row?: HrRow | null, isNew = false) {
+  const build = useCallback(() => {
     const out: Record<string, unknown> = { __islocal: isNew };
     for (const field of descriptor.fields) out[field.n] = initialFieldValue(field, row);
+    // Keep API decorate labels (finishedGoodLabel, bomNoLabel, …) so link
+    // controls can show names even when the id is missing from options.
+    if (row) {
+      for (const [key, value] of Object.entries(row)) {
+        if (key.endsWith('Label') && value != null && value !== '') out[key] = value;
+      }
+    }
     return out;
   }, [descriptor, row, isNew]);
 
@@ -78,25 +90,38 @@ export function useFetchFrom(
   return useCallback(
     async (name: string, value: unknown) => {
       setValue(name, value);
-      const source = descriptor.fields.find((field) => field.n === name);
-      const targets = descriptor.fields.filter((field) => field.fetchFrom?.split('.')[0] === name);
-      if (!source || !targets.length) return;
-      const target = linkTargetOf(source);
-      if (!target) return;
-      if (value === undefined || value === null || value === '') {
-        for (const field of targets) setValue(field.n, '');
-        return;
-      }
-      try {
-        const { row: linked } = await api.detail(target, String(value));
-        for (const field of targets) {
-          const column = String(field.fetchFrom).split('.')[1];
-          const fetched = (linked as Record<string, unknown>)[column];
-          setValue(field.n, fetched === undefined || fetched === null ? '' : fetched);
+
+      const applyFetch = async (sourceName: string, sourceValue: unknown, depth = 0) => {
+        if (depth > 2) return;
+        const source = descriptor.fields.find((field) => field.n === sourceName);
+        const targets = descriptor.fields.filter(
+          (field) => field.fetchFrom?.split('.')[0] === sourceName
+        );
+        if (!source || !targets.length) return;
+        const target = linkTargetOf(source);
+        if (!target) return;
+        if (sourceValue === undefined || sourceValue === null || sourceValue === '') {
+          for (const field of targets) setValue(field.n, '');
+          return;
         }
-      } catch {
-        // the backend repeats the same lookup on save
-      }
+        try {
+          const { row: linked } = await api.detail(target, String(sourceValue));
+          for (const field of targets) {
+            const column = String(field.fetchFrom).split('.')[1];
+            const fetched = (linked as Record<string, unknown>)[column];
+            const next = fetched === undefined || fetched === null ? '' : fetched;
+            setValue(field.n, next);
+            // Chain one more level (e.g. WO → finishedGood → stockUom)
+            if (next !== '' && descriptor.fields.some((f) => f.fetchFrom?.split('.')[0] === field.n)) {
+              await applyFetch(field.n, next, depth + 1);
+            }
+          }
+        } catch {
+          // the backend repeats the same lookup on save
+        }
+      };
+
+      await applyFetch(name, value, 0);
     },
     [api, descriptor, setValue]
   );
@@ -139,7 +164,9 @@ function LinkSelect({
   options,
   onChange,
   disabled,
-  allowQuickCreate = true
+  allowQuickCreate = true,
+  knownLabel = '',
+  onOptionsChange
 }: {
   field: HrField;
   value: unknown;
@@ -147,6 +174,9 @@ function LinkSelect({
   onChange: (value: unknown) => void;
   disabled?: boolean;
   allowQuickCreate?: boolean;
+  /** Label from API decorate (`fieldLabel`) when the id is not in the options list yet. */
+  knownLabel?: string;
+  onOptionsChange?: (option: HrLinkOption) => void;
 }) {
   const api = useDocWorkspace();
   const multiple = field.t === 'multiEmployee';
@@ -156,7 +186,13 @@ function LinkSelect({
   const createResource = creatableResourceOf(field);
   const canCreate =
     allowQuickCreate && Boolean(createResource) && !NO_QUICK_CREATE.has(String(createResource));
-  const selectedOption = options.find((o) => o.id === single);
+  const [extraOptions, setExtraOptions] = useState<HrLinkOption[]>([]);
+  const pooledOptions = useMemo(() => {
+    const map = new Map<string, HrLinkOption>();
+    for (const option of [...options, ...extraOptions]) map.set(option.id, option);
+    return [...map.values()];
+  }, [options, extraOptions]);
+  const selectedOption = pooledOptions.find((o) => o.id === single);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [remote, setRemote] = useState<HrLinkOption[] | null>(null);
@@ -164,10 +200,48 @@ function LinkSelect({
   const [creating, setCreating] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const resolvedLabel = selectedOption?.label || knownLabel || '';
 
   useEffect(() => {
-    if (!open) setQuery(selectedOption?.label || '');
-  }, [selectedOption?.label, open, single]);
+    if (!open) setQuery(resolvedLabel);
+  }, [resolvedLabel, open, single]);
+
+  // Resolve label for linked ids that are not in the current options cache
+  // (common after inline create, or for read-only fetch_from fields).
+  useEffect(() => {
+    if (!single || selectedOption || !target || multiple) return;
+    if (knownLabel) {
+      setExtraOptions((prev) =>
+        prev.some((o) => o.id === single) ? prev : [...prev, { id: single, label: knownLabel }]
+      );
+      return;
+    }
+    let cancelled = false;
+    void api
+      .detail(target, single)
+      .then(({ row }) => {
+        if (cancelled || !row) return;
+        const label =
+          String(
+            (row as Record<string, unknown>).name ||
+              (row as Record<string, unknown>).employeeName ||
+              (row as Record<string, unknown>).bomNumber ||
+              (row as Record<string, unknown>).orderNumber ||
+              (row as Record<string, unknown>).workCenterCode ||
+              (row as Record<string, unknown>).label ||
+              ''
+          ) || single;
+        const option = { id: single, label };
+        setExtraOptions((prev) => (prev.some((o) => o.id === single) ? prev : [...prev, option]));
+        onOptionsChange?.(option);
+      })
+      .catch(() => {
+        /* keep empty; user can still see the raw id if needed */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [single, selectedOption, target, multiple, knownLabel, api, onOptionsChange]);
 
   useEffect(() => {
     const onDoc = (event: MouseEvent) => {
@@ -203,9 +277,9 @@ function LinkSelect({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query, open, target, multiple, selectedOption]);
+  }, [query, open, target, multiple, selectedOption, api]);
 
-  const pool = remote || options;
+  const pool = remote || pooledOptions;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q || (selectedOption && query === selectedOption.label)) return pool.slice(0, 40);
@@ -216,7 +290,7 @@ function LinkSelect({
     return (
       <div className="space-y-1">
         <div className="flex flex-wrap gap-1.5">
-          {options.slice(0, 60).map((option) => {
+          {pooledOptions.slice(0, 60).map((option) => {
             const on = selected.includes(option.id);
             return (
               <button
@@ -252,7 +326,7 @@ function LinkSelect({
           autoComplete="off"
           onFocus={() => {
             setOpen(true);
-            setQuery(selectedOption?.label || '');
+            setQuery(resolvedLabel);
           }}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -325,6 +399,11 @@ function LinkSelect({
           resource={createResource}
           onClose={() => setCreating(false)}
           onCreated={(created) => {
+            const option = { id: created.id, label: created.label };
+            setExtraOptions((prev) =>
+              prev.some((o) => o.id === option.id) ? prev : [...prev, option]
+            );
+            onOptionsChange?.(option);
             onChange(created.id);
             setQuery(created.label);
             setCreating(false);
@@ -351,12 +430,8 @@ function LinkQuickCreate({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const { values, setValue, reset } = useFormValues(
-    descriptor || ({ fields: [], resource: '' } as unknown as HrDescriptor),
-    null,
-    true
-  );
-  const changeField = useFetchFrom(descriptor || ({ fields: [], resource: '' } as unknown as HrDescriptor), setValue);
+  const { values, setValue, reset } = useFormValues(descriptor || EMPTY_DESCRIPTOR, null, true);
+  const changeField = useFetchFrom(descriptor || EMPTY_DESCRIPTOR, setValue);
 
   useEffect(() => {
     let cancelled = false;
@@ -490,13 +565,15 @@ function TableEditor({
   value,
   optionsByTarget,
   onChange,
-  disabled
+  disabled,
+  onLinkOptionCreated
 }: {
   field: HrField;
   value: unknown;
   optionsByTarget: Record<string, HrLinkOption[]>;
   onChange: (rows: Record<string, unknown>[]) => void;
   disabled?: boolean;
+  onLinkOptionCreated?: (target: string, option: HrLinkOption) => void;
 }) {
   const api = useDocWorkspace();
   const rows = Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
@@ -574,6 +651,8 @@ function TableEditor({
                         value={row[child.n]}
                         optionsByTarget={optionsByTarget}
                         disabled={disabled}
+                        knownLabel={String(row[`${child.n}Label`] || '')}
+                        onLinkOptionCreated={onLinkOptionCreated}
                         onChange={(next) => {
                           const updated = rows.map((r, i) => (i === index ? { ...r, [child.n]: next } : r));
                           onChange(updated);
@@ -688,7 +767,9 @@ export function FieldControl({
   onChange,
   disabled,
   error,
-  allowQuickCreate = true
+  allowQuickCreate = true,
+  knownLabel = '',
+  onLinkOptionCreated
 }: {
   field: HrField;
   value: unknown;
@@ -697,6 +778,8 @@ export function FieldControl({
   disabled?: boolean;
   error?: string;
   allowQuickCreate?: boolean;
+  knownLabel?: string;
+  onLinkOptionCreated?: (target: string, option: HrLinkOption) => void;
 }) {
   const type = String(field.t);
   const readonly = disabled || field.ro || isComputedField(field);
@@ -709,6 +792,7 @@ export function FieldControl({
         optionsByTarget={optionsByTarget}
         onChange={onChange}
         disabled={readonly}
+        onLinkOptionCreated={onLinkOptionCreated}
       />
     );
   }
@@ -727,6 +811,10 @@ export function FieldControl({
         onChange={onChange}
         disabled={readonly}
         allowQuickCreate={allowQuickCreate}
+        knownLabel={knownLabel}
+        onOptionsChange={(option) => {
+          if (target) onLinkOptionCreated?.(target, option);
+        }}
       />
     );
   }
@@ -838,7 +926,8 @@ function FieldGrid({
   errors,
   disabled,
   columns,
-  allowQuickCreate
+  allowQuickCreate,
+  onLinkOptionCreated
 }: {
   fields: HrField[];
   values: Record<string, unknown>;
@@ -848,6 +937,7 @@ function FieldGrid({
   disabled?: boolean;
   columns: 1 | 2;
   allowQuickCreate?: boolean;
+  onLinkOptionCreated?: (target: string, option: HrLinkOption) => void;
 }) {
   let lastSection: string | null = null;
   return (
@@ -881,6 +971,8 @@ function FieldGrid({
                 disabled={disabled}
                 error={error}
                 allowQuickCreate={allowQuickCreate}
+                knownLabel={String(values[`${field.n}Label`] || '')}
+                onLinkOptionCreated={onLinkOptionCreated}
               />
               {error && <p className="mt-1 text-[11px] font-semibold text-[#e24c4c]">{error}</p>}
               {field.hint && !error && <p className="mt-1 text-[12px] text-[#7c7c7c]">{field.hint}</p>}
@@ -900,7 +992,9 @@ export function HrDocumentFields({
   errors,
   disabled,
   columns = 2,
-  allowQuickCreate = true
+  allowQuickCreate = true,
+  isNew = false,
+  onLinkOptionCreated
 }: {
   descriptor: HrDescriptor;
   values: Record<string, unknown>;
@@ -910,14 +1004,24 @@ export function HrDocumentFields({
   disabled?: boolean;
   columns?: 1 | 2;
   allowQuickCreate?: boolean;
+  /** New-document mode: hide empty read-only / auto fields that only clutter create forms. */
+  isNew?: boolean;
+  onLinkOptionCreated?: (target: string, option: HrLinkOption) => void;
 }) {
-  const visible = descriptor.fields.filter(
-    (field) =>
-      !field.hidden &&
-      !(field.n === 'status' && descriptor.statuses) &&
-      !(descriptor.readOnly && field.ro) &&
-      isVisible(field, values)
-  );
+  const visible = descriptor.fields.filter((field) => {
+    if (field.hidden) return false;
+    if (field.n === 'status' && descriptor.statuses) return false;
+    if (descriptor.readOnly && field.ro) return false;
+    if (!isVisible(field, values)) return false;
+    // Create: skip grey auto/system fields. fetch_from fields appear once their
+    // source link is chosen (confirmation of what will be saved).
+    if (isNew && field.ro && field.t !== 'table' && field.t !== 'bool') {
+      if (!field.fetchFrom) return false;
+      const source = String(field.fetchFrom).split('.')[0] || '';
+      if (!source || !truthy(values[source])) return false;
+    }
+    return true;
+  });
 
   // ERPNext: fields before the first Tab Break stay above the tab bar
   // (e.g. Job Card header). Fields with `tab` render inside their tab.
@@ -958,6 +1062,7 @@ export function HrDocumentFields({
           disabled={disabled}
           columns={columns}
           allowQuickCreate={allowQuickCreate}
+          onLinkOptionCreated={onLinkOptionCreated}
         />
       ) : null}
       {tabs.length > 1 || (tabs.length === 1 && headerFields.length > 0) ? (
@@ -987,6 +1092,7 @@ export function HrDocumentFields({
         disabled={disabled}
         columns={columns}
         allowQuickCreate={allowQuickCreate}
+        onLinkOptionCreated={onLinkOptionCreated}
       />
     </div>
   );

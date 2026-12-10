@@ -123,9 +123,15 @@ export function InvoiceNumbersSettingsPage() {
     });
   }, [editingId, draft, docs]);
 
-  const coreDocs = docs.filter((d) => !d.documentType.startsWith('import-') && !d.documentType.startsWith('export-'));
+  const coreDocs = docs.filter(
+    (d) =>
+      !d.documentType.startsWith('import-') &&
+      !d.documentType.startsWith('export-') &&
+      !d.documentType.startsWith('mfg-')
+  );
   const importDocs = docs.filter((d) => d.documentType.startsWith('import-'));
   const exportDocs = docs.filter((d) => d.documentType.startsWith('export-'));
+  const mfgDocs = docs.filter((d) => d.documentType.startsWith('mfg-'));
 
   const renderDocCard = (doc: DocumentNumberSeries) => {
     const isEditing = editingId === doc.documentType;
@@ -230,7 +236,7 @@ export function InvoiceNumbersSettingsPage() {
           </h1>
           <p className="text-sm text-gray-500 mt-1">
             Configure prefixes and starting numbers for this company. New sales, purchase, import,
-            and export documents use these series automatically.
+            export, and manufacturing documents use these series automatically.
           </p>
         </div>
         <button
@@ -302,6 +308,19 @@ export function InvoiceNumbersSettingsPage() {
         <div className="space-y-3">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-400">Export</h2>
           {exportDocs.map(renderDocCard)}
+        </div>
+      )}
+
+      {mfgDocs.length > 0 && (
+        <div className="space-y-3">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+            Manufacturing
+          </h2>
+          <p className="text-xs text-gray-500 -mt-1">
+            BOM, Work Order, Job Card, Workstation, Downtime, and other manufacturing pages take
+            their next number from these series.
+          </p>
+          {mfgDocs.map(renderDocCard)}
         </div>
       )}
 

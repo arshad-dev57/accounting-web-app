@@ -1,13 +1,25 @@
 'use client';
 
-// ERPNext Shop Floor page — open Job Cards for the plant floor.
-
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Factory, RefreshCcw } from 'lucide-react';
+import { ClipboardList, RefreshCcw } from 'lucide-react';
 import { HRCard, HRPage, HRStatusBadge, HRTable, HRTableCell, HRTableRow } from '@/hr/ui';
 import { mfgWorkspaceService, type MfgRow } from '@/lib/mfg-workspace-service';
+
+const OPEN_STATUSES = new Set([
+  'Open',
+  'Pending',
+  'Work In Progress',
+  'InProgress',
+  'In Progress',
+  'On Hold',
+  'Paused',
+  'Material Transferred',
+  'To Manufacture',
+  'Partially Transferred',
+  'Submitted'
+]);
 
 export default function ShopFloorPage() {
   const params = useParams<{ workspace: string }>();
@@ -15,26 +27,25 @@ export default function ShopFloorPage() {
   const [rows, setRows] = useState<MfgRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [view, setView] = useState<'open' | 'all'>('open');
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await mfgWorkspaceService.list('job-card', { limit: 100 });
-      setRows(
-        data.rows.filter((row) =>
-          ['Open', 'Pending', 'Work In Progress', 'InProgress', 'In Progress', 'On Hold', 'Paused'].includes(
-            String(row.status || '')
-          )
-        )
-      );
+      const data = await mfgWorkspaceService.list('job-card', { limit: 200 });
+      const filtered =
+        view === 'all'
+          ? data.rows.filter((row) => String(row.status || '') !== 'Cancelled')
+          : data.rows.filter((row) => OPEN_STATUSES.has(String(row.status || '')));
+      setRows(filtered);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load shop floor');
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [view]);
 
   useEffect(() => {
     void load();
@@ -46,19 +57,39 @@ export default function ShopFloorPage() {
         <div>
           <p className="text-[11px] text-[#7c7c7c]">Manufacturing</p>
           <h1 className="flex items-center gap-2 text-[18px] font-semibold text-[#171717]">
-            <Factory className="h-4 w-4 text-[#525252]" />
+            <ClipboardList className="h-4 w-4 text-[#525252]" />
             Shop Floor
           </h1>
-          <p className="mt-0.5 text-[12px] text-[#7c7c7c]">Open job cards for the plant floor</p>
+          <p className="mt-0.5 text-[12px] text-[#7c7c7c]">
+            {view === 'open' ? 'Open job cards ready for production' : 'All job cards (except cancelled)'}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex items-center gap-2 rounded border border-[#c7c7c7] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#171717] hover:bg-[#f3f3f3]"
-        >
-          <RefreshCcw className="h-3.5 w-3.5" />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded border border-[#c7c7c7] bg-white p-0.5 text-[12px]">
+            <button
+              type="button"
+              onClick={() => setView('open')}
+              className={`rounded px-2.5 py-1 ${view === 'open' ? 'bg-[#171717] text-white' : 'text-[#525252]'}`}
+            >
+              Open
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('all')}
+              className={`rounded px-2.5 py-1 ${view === 'all' ? 'bg-[#171717] text-white' : 'text-[#525252]'}`}
+            >
+              All
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex items-center gap-2 rounded border border-[#c7c7c7] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#171717] hover:bg-[#f3f3f3]"
+          >
+            <RefreshCcw className="h-3.5 w-3.5" />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <HRCard>
@@ -66,7 +97,11 @@ export default function ShopFloorPage() {
         {loading ? (
           <p className="text-sm text-[#7A8FA6]">Loading…</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-[#7A8FA6]">No open job cards on the shop floor.</p>
+          <p className="text-sm text-[#7A8FA6]">
+            {view === 'open'
+              ? 'No open job cards. Release a work order, or switch to All to see completed jobs.'
+              : 'No job cards found.'}
+          </p>
         ) : (
           <HRTable columns={['Job Card', 'Operation', 'Workstation', 'Qty', 'Status', '']}>
             {rows.map((row) => (

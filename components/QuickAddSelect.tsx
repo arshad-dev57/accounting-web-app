@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Loader2, Plus, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Loader2, Plus, Search, X } from 'lucide-react';
 import { settingService } from '../app/api/settings/route';
 import { categoryService } from '../app/api/category/route';
 import { supplierService } from '../app/api/supplier/route';
@@ -28,6 +28,8 @@ type Props = {
   parentCategoryId?: string;
   title?: string;
   onCreated?: (option: QuickAddOption, raw?: unknown) => void;
+  /** Typeahead search instead of native select (for long lists like product types). */
+  searchable?: boolean;
 };
 
 function settingId(item: any) {
@@ -47,26 +49,31 @@ export default function QuickAddSelect({
   parentCategoryId,
   title,
   onCreated,
+  searchable = false,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const [name, setName] = useState('');
   const [extra, setExtra] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open && !pickerOpen) return;
     const onDoc = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) {
         setOpen(false);
+        setPickerOpen(false);
         setError('');
       }
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
-  }, [open]);
+  }, [open, pickerOpen]);
 
   useEffect(() => {
     if (open) {
@@ -76,6 +83,13 @@ export default function QuickAddSelect({
       setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (pickerOpen) {
+      setQuery('');
+      setTimeout(() => searchRef.current?.focus(), 50);
+    }
+  }, [pickerOpen]);
 
   const canOpen =
     !disabled &&
@@ -90,6 +104,7 @@ export default function QuickAddSelect({
       }
       return;
     }
+    setPickerOpen(false);
     setOpen((v) => !v);
   };
 
@@ -155,13 +170,13 @@ export default function QuickAddSelect({
         if (!id) throw new Error('Supplier created but id missing');
         option = { value: id, label: data?.name || trimmed };
       } else {
-        // local-only (e.g. currency fallback)
         option = { value: trimmed, label: trimmed };
       }
 
       onCreated?.(option, raw);
       onChange(option.value);
       setOpen(false);
+      setPickerOpen(false);
       setName('');
       setExtra('');
     } catch (err: any) {
@@ -172,7 +187,6 @@ export default function QuickAddSelect({
   };
 
   const onFieldKeyDown = (e: React.KeyboardEvent) => {
-    // Prevent Enter from submitting the outer product <form>
     if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
@@ -197,22 +211,110 @@ export default function QuickAddSelect({
       ? [...options, { value, label: value }]
       : options;
 
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return mergedOptions;
+    return mergedOptions.filter((o) => o.label.toLowerCase().includes(q));
+  }, [mergedOptions, query]);
+
+  const selectedLabel =
+    mergedOptions.find((o) => o.value === value)?.label || value || '';
+
   return (
     <div ref={wrapRef} className={`relative flex gap-2 ${className}`}>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        disabled={disabled}
-        className="flex-1 px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50 disabled:opacity-60"
-      >
-        <option value="">{placeholder}</option>
-        {mergedOptions.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+      {searchable ? (
+        <div className="relative flex-1 min-w-0">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              if (disabled) return;
+              setOpen(false);
+              setPickerOpen((v) => !v);
+            }}
+            className="flex w-full items-center justify-between gap-2 px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm bg-gray-50 text-left disabled:opacity-60 outline-none focus:ring-2 focus:ring-[#014582]"
+          >
+            <span className={selectedLabel ? 'text-gray-800 truncate' : 'text-gray-400 truncate'}>
+              {selectedLabel || placeholder}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+          </button>
+          {/* Hidden input so required works with searchable mode */}
+          {required ? (
+            <input
+              tabIndex={-1}
+              aria-hidden
+              className="sr-only"
+              value={value}
+              required
+              onChange={() => undefined}
+            />
+          ) : null}
+          {pickerOpen && !disabled ? (
+            <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
+              <div className="relative border-b border-gray-100 p-2">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                <input
+                  ref={searchRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search types..."
+                  className="w-full rounded-lg border border-gray-200 bg-gray-50 py-2 pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-[#014582]/30"
+                />
+              </div>
+              <div className="max-h-56 overflow-y-auto py-1">
+                <button
+                  type="button"
+                  className="block w-full px-3 py-2 text-left text-xs text-gray-500 hover:bg-gray-50"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onChange('');
+                    setPickerOpen(false);
+                  }}
+                >
+                  {placeholder}
+                </button>
+                {filteredOptions.length === 0 ? (
+                  <p className="px-3 py-3 text-xs text-gray-400">No matching types</p>
+                ) : (
+                  filteredOptions.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`block w-full px-3 py-2 text-left text-xs hover:bg-gray-50 ${
+                        opt.value === value ? 'bg-[#014582]/5 font-semibold text-[#014582]' : 'text-gray-800'
+                      }`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        onChange(opt.value);
+                        setPickerOpen(false);
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          required={required}
+          disabled={disabled}
+          className="flex-1 px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50 disabled:opacity-60"
+        >
+          <option value="">{placeholder}</option>
+          {mergedOptions.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      )}
 
       <button
         type="button"

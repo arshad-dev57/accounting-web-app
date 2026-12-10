@@ -19,6 +19,7 @@ import {
 import { productService, Product, getProductId } from '../../api/product/route';
 import { categoryService, Category } from '../../api/category/route';
 import { type Supplier } from '../../api/supplier/route';
+import { settingService } from '../../api/settings/route';
 import { ProductTaxFields } from '../../../components/TaxRateSelect';
 import QuickAddSelect from '../../../components/QuickAddSelect';
 import { useLocation } from '@/lib/location-context';
@@ -773,6 +774,9 @@ function ProductDetail({
 function ProductList({
   products, loading, pagination, searchTerm, setSearchTerm,
   selectedCategory, setSelectedCategory, selectedStatus, setSelectedStatus,
+  selectedProductType = 'all',
+  setSelectedProductType,
+  productTypeOptions = [],
   onPageChange, onPageSizeChange, onAddClick, onEditClick, onDeleteClick, onViewClick,
   onScanClick, categories, locationName,
   locations = [],
@@ -789,6 +793,9 @@ function ProductList({
   setSelectedCategory: (val: string) => void;
   selectedStatus: string;
   setSelectedStatus: (val: string) => void;
+  selectedProductType?: string;
+  setSelectedProductType?: (val: string) => void;
+  productTypeOptions?: string[];
   onPageChange: (page: number) => void;
   onPageSizeChange: (limit: number) => void;
   onAddClick: () => void;
@@ -865,6 +872,21 @@ function ProductList({
               })}
             </select>
             <ChevronDown className="absolute right-2 md:right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 text-gray-400 pointer-events-none" />
+          </div>
+          <div className="relative flex-1 sm:flex-none min-w-[140px]">
+            <select
+              value={selectedProductType}
+              onChange={(e) => setSelectedProductType?.(e.target.value)}
+              className="appearance-none w-full px-3 md:px-4 py-1.5 md:py-2 pr-8 md:pr-10 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
+            >
+              <option value="all">All Types</option>
+              {productTypeOptions.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+            <Tag className="absolute right-2 md:right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 text-gray-400 pointer-events-none" />
           </div>
           {showWarehouseFilter && (
             <div className="relative flex-1 sm:flex-none min-w-[160px]">
@@ -1737,7 +1759,8 @@ export function ProductForm({
                   title="Add product type"
                   value={formData.productType}
                   onChange={(v) => handleInputChange('productType', v)}
-                  placeholder="Select type..."
+                  placeholder="Search or select type..."
+                  searchable
                   options={productTypes.map((type) => ({
                     value: type.name,
                     label: type.name,
@@ -2605,18 +2628,23 @@ export default function ProductsPage({
   });
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedProductType, setSelectedProductType] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all'); // full catalog; stock qty is per location
   const [showScanner, setShowScanner] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [productTypeOptions, setProductTypeOptions] = useState<string[]>([]);
 
   useEffect(() => {
     const fetchDropdowns = async () => {
       try {
-        const cats = await categoryService.getCategories({
-          tree: false,
-          // Company-wide catalog — do not scope categories by warehouse
-          locationId: companyWide ? undefined : selectedLocationId || undefined,
-        });
+        const [cats, types] = await Promise.all([
+          categoryService.getCategories({
+            tree: false,
+            // Company-wide catalog — do not scope categories by warehouse
+            locationId: companyWide ? undefined : selectedLocationId || undefined,
+          }),
+          settingService.getSettings('productType').catch(() => []),
+        ]);
 
         const flat = (Array.isArray(cats) ? cats : [])
           .map((c) => ({
@@ -2627,6 +2655,10 @@ export default function ProductsPage({
           .filter((c) => !!c.id);
 
         setCategories(flat);
+        const typeNames = (Array.isArray(types) ? types : [])
+          .map((t: any) => String(t?.name || '').trim())
+          .filter(Boolean);
+        setProductTypeOptions([...new Set(typeNames)]);
       } catch (err) {
         console.error('Failed to fetch categories:', err);
       }
@@ -2648,6 +2680,7 @@ export default function ProductsPage({
         search: searchTerm || undefined,
         locationId: effectiveLocationIdForApi || undefined,
         categoryIds,
+        productType: selectedProductType !== 'all' ? selectedProductType : undefined,
         stockStatus: selectedStatus !== 'all' ? (selectedStatus as 'low' | 'out' | 'in') : undefined,
         sortBy: 'createdAt',
         sortOrder: 'desc',
@@ -2669,6 +2702,7 @@ export default function ProductsPage({
     pagination.limit,
     searchTerm,
     selectedCategory,
+    selectedProductType,
     selectedStatus,
     categories,
   ]);
@@ -2725,6 +2759,10 @@ export default function ProductsPage({
   };
   const handleStatusChange = (val: string) => {
     setSelectedStatus(val);
+    setPagination((prev) => ({ ...prev, page: 1 }));
+  };
+  const handleProductTypeChange = (val: string) => {
+    setSelectedProductType(val);
     setPagination((prev) => ({ ...prev, page: 1 }));
   };
 
@@ -2812,6 +2850,9 @@ export default function ProductsPage({
         setSearchTerm={handleSearch}
         selectedCategory={selectedCategory}
         setSelectedCategory={handleCategoryChange}
+        selectedProductType={selectedProductType}
+        setSelectedProductType={handleProductTypeChange}
+        productTypeOptions={productTypeOptions}
         selectedStatus={selectedStatus}
         setSelectedStatus={handleStatusChange}
         onPageChange={handlePageChange}

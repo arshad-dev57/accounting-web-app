@@ -87,7 +87,8 @@ export interface CreateIncomeRequest {
   date: string;
   incomeType: string;
   incomeAccountId: string;
-  customerId?: string;
+  customerId?: string | null;
+  customerName?: string;
   items?: IncomeItem[];
   amount?: number;
   taxRate?: number;

@@ -76,9 +76,9 @@ export default function StockSummaryReportPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <Link href="/warehouse/reports" className="inline-flex items-center gap-1 text-sm text-[#014582] font-medium mb-2 hover:underline">
+          <Link href="/warehouse/dashboard" className="inline-flex items-center gap-1 text-sm text-[#014582] font-medium mb-2 hover:underline">
             <ArrowLeft className="w-4 h-4" />
-            All Reports
+            Dashboard
           </Link>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
             <BarChart3 className="w-7 h-7 text-[#014582]" />

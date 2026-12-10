@@ -307,6 +307,7 @@ export default function HrDocumentFormPage() {
           optionsByTarget={options}
           errors={fieldErrors}
           disabled={!editable || descriptor.readOnly || saving}
+          isNew={isNew}
         />
       </HRCard>
 

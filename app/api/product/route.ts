@@ -212,6 +212,7 @@ export const productService = {
     categoryId?: string;
     categoryIds?: string;
     supplierId?: string;
+    productType?: string;
     stockStatus?: 'low' | 'out' | 'in';
     minPrice?: number;
     maxPrice?: number;

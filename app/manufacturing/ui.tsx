@@ -32,8 +32,21 @@ export const MFG_PIE_COLORS = [
   '#014582', '#0FA3E0', '#2ECC71', '#F39C12', '#8E44AD', '#E74C3C', '#0891B2', '#EC4899',
 ];
 
-export function MfgPage({ children }: { children: React.ReactNode }) {
-  return <div className="max-w-7xl space-y-6">{children}</div>;
+export function MfgPage({
+  children,
+  wide = false,
+  className = '',
+}: {
+  children: React.ReactNode;
+  /** Full content width (no max-w-7xl) — useful for dashboards */
+  wide?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={`${wide ? 'w-full' : 'max-w-7xl'} space-y-6 ${className}`.trim()}>
+      {children}
+    </div>
+  );
 }
 
 export function MfgPageHeader({

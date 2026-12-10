@@ -1,8 +1,7 @@
 'use client';
 
-// The workspace Home screen — the ERPNext equivalent is the workspace page built
-// from Number Cards, one chart and the quick lists. Every figure here is a
-// company-scoped query the backend ran for this request.
+// Manufacturing workspace home — number cards, chart, and quick lists
+// from company-scoped backend queries.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -75,7 +74,7 @@ export default function MfgWorkspaceHomePage() {
             <p className="flex items-start gap-2 text-sm text-[#1A1A2E]">
               <CircleAlert className="w-4 h-4 text-[#F39C12] mt-0.5" />
               <span>
-                <b>{slug}</b> is not an Manufacturing workspace. ERPNext Manufacturing has {nav?.workspaces.length || 9} of them:
+                <b>{slug}</b> is not a valid Manufacturing workspace. Choose one below:
               </span>
             </p>
             <div className="flex flex-wrap gap-2">

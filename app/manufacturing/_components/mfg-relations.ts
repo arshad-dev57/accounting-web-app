@@ -110,7 +110,7 @@ export function rowToPicked(kind: MfgRelationKind, row: any): PickedRelation | n
         id,
         name: row.name || row.workCenterName || id,
         code: row.workCenterCode || row.code,
-        extra: row.department || row.factory || '',
+        extra: row.department || '',
       };
     case 'machine':
       return {

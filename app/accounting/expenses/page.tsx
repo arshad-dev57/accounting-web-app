@@ -42,6 +42,13 @@ import {
   BankAccount,
 } from '@/lib/expense-service';
 import TaxRateSelect from '../../../components/TaxRateSelect';
+import { loadPdfBranding, type PdfBranding } from '@/lib/pdf-branding';
+import {
+  MoneyVoucherReport,
+  downloadMoneyVoucherPdf,
+  printMoneyVoucher,
+  type MoneyVoucherData,
+} from '@/components/accounting/MoneyVoucherReport';
 
 // ─── TYPES ─────────────────────────────────────────────────────
 
@@ -437,13 +444,18 @@ export default function ExpensesPage() {
               <Link href="/accounting/dashboard" className="p-2 hover:bg-gray-100 rounded-lg transition-all">
                 <ArrowLeft className="w-5 h-5 text-gray-500" />
               </Link>
-              <h2 className="text-xl md:text-2xl font-bold text-gray-800 flex items-center gap-2">
-                <TrendingDown className="w-5 h-5 md:w-6 md:h-6 text-[#014582]" />
-                Expenses
-                <span className="text-xs md:text-sm font-normal text-gray-400 ml-1 md:ml-2">
-                  ({pagination.total} entries)
-                </span>
-              </h2>
+              <div>
+                <h2 className="text-xl md:text-2xl font-bold text-gray-800 flex items-center gap-2">
+                  <TrendingDown className="w-5 h-5 md:w-6 md:h-6 text-[#014582]" />
+                  Expense Payments
+                  <span className="text-xs md:text-sm font-normal text-gray-400 ml-1 md:ml-2">
+                    ({pagination.total} entries)
+                  </span>
+                </h2>
+                <p className="text-xs text-gray-500 mt-1 ml-8 md:ml-9">
+                  Normal money-out (supplier or other) — not against a purchase invoice
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-2 md:gap-3">
               <button
@@ -462,7 +474,7 @@ export default function ExpensesPage() {
                 className="flex items-center gap-1 md:gap-2 px-3 md:px-4 py-1.5 md:py-2 bg-[#014582] text-white rounded-lg text-xs md:text-sm font-semibold hover:bg-[#01366a] transition-all shadow-lg shadow-[#014582]/25"
               >
                 <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Add Expense</span>
+                <span className="hidden sm:inline">New Payment</span>
                 <span className="sm:hidden">Add</span>
               </button>
             </div>
@@ -708,6 +720,7 @@ export default function ExpensesPage() {
           getTypeColor={getTypeColor}
           getTypeIcon={getTypeIcon}
           submitting={submitting}
+          currencySymbol={currencySymbol}
         />
       )}
     </div>
@@ -828,11 +841,19 @@ function CreateExpenseForm({
   currencySymbol
 }: any) {
   const isEdit = Boolean(initialData?.id);
+  const initialPartyType: 'none' | 'supplier' | 'other' = initialData?.vendorId
+    ? 'supplier'
+    : initialData?.vendorName
+      ? 'other'
+      : 'none';
+
   const [formData, setFormData] = useState({
     date: toInputDate(initialData?.date),
     expenseType: initialData?.expenseType || 'Utilities',
     expenseAccountId: initialData?.expenseAccountId || initialData?.expenseAccount?.id || '',
+    partyType: initialPartyType as 'none' | 'supplier' | 'other',
     vendorId: initialData?.vendorId || '',
+    vendorName: initialData?.vendorName || '',
     description: initialData?.description || '',
     reference: initialData?.reference || '',
     paymentMethod: initialData?.paymentMethod || 'Bank Transfer',
@@ -853,7 +874,7 @@ function CreateExpenseForm({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
 
-  // Standard payment voucher: single amount + GL account (not product line-items)
+  // Standalone money payment (no purchase invoice link)
   const total = simpleAmount;
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -898,13 +919,30 @@ function CreateExpenseForm({
       setError(`Please select a bank account for ${formData.paymentMethod}`);
       return;
     }
+    if (formData.partyType === 'supplier' && !formData.vendorId) {
+      setError('Select a supplier, or switch Paid To to Other / None');
+      return;
+    }
+    if (formData.partyType === 'other' && !formData.vendorName.trim()) {
+      setError('Enter the party name money was paid to');
+      return;
+    }
     setError('');
+
+    const partyVendorId = formData.partyType === 'supplier' ? formData.vendorId : '';
+    const partyVendorName =
+      formData.partyType === 'supplier'
+        ? vendors.find((v: any) => (v.id || v._id) === formData.vendorId)?.name || ''
+        : formData.partyType === 'other'
+          ? formData.vendorName.trim()
+          : '';
 
     onSave({
       date: formData.date,
       expenseType: formData.expenseType,
       expenseAccountId: formData.expenseAccountId,
-      vendorId: formData.vendorId || undefined,
+      vendorId: partyVendorId || null,
+      vendorName: partyVendorName,
       items: [],
       amount: simpleAmount,
       taxRate: 0,
@@ -923,9 +961,14 @@ function CreateExpenseForm({
       <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-gray-100 bg-gray-50">
         <div className="flex items-center gap-2 md:gap-3">
           <TrendingDown className="w-4 h-4 md:w-5 md:h-5 text-[#014582]" />
-          <h2 className="text-base md:text-lg font-bold text-gray-800">
-            {isEdit ? `Edit Expense${initialData?.expenseNumber ? ` · ${initialData.expenseNumber}` : ''}` : 'Add Expense'}
-          </h2>
+          <div>
+            <h2 className="text-base md:text-lg font-bold text-gray-800">
+              {isEdit ? `Edit Payment${initialData?.expenseNumber ? ` · ${initialData.expenseNumber}` : ''}` : 'Money Payment'}
+            </h2>
+            <p className="text-[11px] text-gray-500 mt-0.5">
+              Standalone cash/bank payment — not linked to a purchase invoice
+            </p>
+          </div>
         </div>
         <button onClick={onCancel} className="p-1.5 md:p-2 hover:bg-gray-200 rounded-lg transition-all">
           <X className="w-4 h-4 md:w-5 md:h-5 text-gray-500" />
@@ -984,21 +1027,64 @@ function CreateExpenseForm({
             </select>
           </div>
 
-          {/* Vendor */}
-          <div>
-            <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">Vendor</label>
-            <select
-              value={formData.vendorId}
-              onChange={(e) => setFormData(prev => ({ ...prev, vendorId: e.target.value }))}
-              className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-            >
-              <option value="">Select vendor...</option>
-              {vendors.map((vendor: any) => (
-                <option key={vendor.id || vendor._id} value={vendor.id || vendor._id}>
-                  {vendor.name}
-                </option>
+          {/* Paid To — optional party, no invoice */}
+          <div className="space-y-2 rounded-lg border border-gray-100 bg-slate-50/70 p-3">
+            <label className="block text-xs md:text-sm font-semibold text-gray-700">Paid To</label>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { key: 'none', label: 'None / General' },
+                  { key: 'supplier', label: 'Supplier' },
+                  { key: 'other', label: 'Other party' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      partyType: opt.key,
+                      vendorId: opt.key === 'supplier' ? prev.vendorId : '',
+                      vendorName: opt.key === 'other' ? prev.vendorName : '',
+                    }))
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                    formData.partyType === opt.key
+                      ? 'bg-[#014582] text-white border-[#014582]'
+                      : 'bg-white text-gray-600 border-gray-200 hover:border-[#014582]/40'
+                  }`}
+                >
+                  {opt.label}
+                </button>
               ))}
-            </select>
+            </div>
+            {formData.partyType === 'supplier' ? (
+              <select
+                value={formData.vendorId}
+                onChange={(e) => setFormData((prev) => ({ ...prev, vendorId: e.target.value }))}
+                className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-white"
+              >
+                <option value="">Select supplier…</option>
+                {vendors.map((vendor: any) => (
+                  <option key={vendor.id || vendor._id} value={vendor.id || vendor._id}>
+                    {vendor.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {formData.partyType === 'other' ? (
+              <input
+                type="text"
+                value={formData.vendorName}
+                onChange={(e) => setFormData((prev) => ({ ...prev, vendorName: e.target.value }))}
+                placeholder="Payee / party name"
+                className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-white"
+              />
+            ) : null}
+            <p className="text-[11px] text-gray-400">
+              For bill settlements use Purchase Payments. This payment does not settle any purchase invoice.
+            </p>
           </div>
 
           {/* Department & Cost Center (optional) */}
@@ -1214,11 +1300,76 @@ function ExpenseDetailModal({
   getStatusIcon,
   getTypeColor,
   getTypeIcon,
-  submitting
+  submitting,
+  currencySymbol,
 }: any) {
   const Icon = getTypeIcon(expense.expenseType);
   const typeColor = getTypeColor(expense.expenseType);
   const canEdit = expense.status === 'Draft';
+  const reportRef = useRef<HTMLDivElement>(null);
+  const [branding, setBranding] = useState<PdfBranding | null>(null);
+  const [exporting, setExporting] = useState<'print' | 'pdf' | null>(null);
+
+  useEffect(() => {
+    void loadPdfBranding()
+      .then(setBranding)
+      .catch(() => setBranding(null));
+  }, []);
+
+  const voucherData: MoneyVoucherData = {
+    kind: 'expense',
+    number: expense.expenseNumber,
+    date: expense.date,
+    status: expense.status,
+    typeLabel: expense.expenseType,
+    partyName: expense.vendorName || '',
+    accountLabel: 'Expense Account',
+    accountCodeName: expense.expenseAccount
+      ? `${expense.expenseAccount.code} - ${expense.expenseAccount.name}`
+      : undefined,
+    paymentMethod: expense.paymentMethod,
+    bankAccountName: expense.bankAccount?.accountName || expense.bankAccount?.bankName,
+    reference: expense.reference,
+    description: expense.description,
+    departmentName: expense.department?.name || undefined,
+    costCenterName: expense.costCenter?.code
+      ? `${expense.costCenter.code} — ${expense.costCenter.name}`
+      : expense.costCenter?.name || undefined,
+    currencySymbol,
+    subtotal: expense.subtotal,
+    taxRate: expense.taxRate,
+    taxAmount: expense.taxAmount,
+    totalAmount: expense.totalAmount,
+    items: expense.items || [],
+  };
+
+  const handlePrint = async () => {
+    if (!reportRef.current) return;
+    setExporting('print');
+    try {
+      if (!branding) {
+        const loaded = await loadPdfBranding();
+        setBranding(loaded);
+      }
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      await printMoneyVoucher(reportRef.current, `Expense Payment ${expense.expenseNumber}`);
+    } catch (err: any) {
+      alert(err?.message || 'Print failed');
+    } finally {
+      setTimeout(() => setExporting(null), 600);
+    }
+  };
+
+  const handlePdf = async () => {
+    setExporting('pdf');
+    try {
+      await downloadMoneyVoucherPdf(voucherData);
+    } catch (err: any) {
+      alert(err?.message || 'PDF export failed');
+    } finally {
+      setExporting(null);
+    }
+  };
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 md:p-4">
@@ -1262,7 +1413,7 @@ function ExpenseDetailModal({
           <div className="space-y-3">
             {expense.vendorName && (
               <div className="flex items-center justify-between py-2 border-b border-gray-50">
-                <span className="text-xs text-gray-400 font-medium">Vendor</span>
+                <span className="text-xs text-gray-400 font-medium">Paid To</span>
                 <span className="text-sm font-medium text-gray-800">{expense.vendorName}</span>
               </div>
             )}
@@ -1334,7 +1485,6 @@ function ExpenseDetailModal({
             </div>
           )}
 
-          {/* Items */}
           {expense.items?.length > 0 && (
             <div className="border-t border-gray-100 pt-4 mt-4">
               <div className="flex items-center justify-between mb-3">
@@ -1355,36 +1505,59 @@ function ExpenseDetailModal({
             </div>
           )}
 
-          {/* Actions — edit only for Draft (created, not yet posted) */}
-          {expense.status === 'Draft' && (
-            <div className="border-t border-gray-100 pt-4 mt-4 flex flex-wrap gap-3">
-              {canEdit && (
+          <div className="border-t border-gray-100 pt-4 mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => void handlePrint()}
+              disabled={!!exporting}
+              className="flex-1 min-w-[110px] px-4 py-2.5 border border-gray-200 text-gray-700 rounded-lg text-sm font-semibold hover:bg-gray-50 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {exporting === 'print' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={() => void handlePdf()}
+              disabled={!!exporting}
+              className="flex-1 min-w-[110px] px-4 py-2.5 bg-[#014582] text-white rounded-lg text-sm font-semibold hover:bg-[#01366a] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {exporting === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              PDF
+            </button>
+            {expense.status === 'Draft' && (
+              <>
+                {canEdit && (
+                  <button
+                    onClick={() => onEdit?.(expense)}
+                    disabled={submitting || !!exporting}
+                    className="flex-1 min-w-[110px] px-4 py-2.5 border border-[#014582] text-[#014582] rounded-lg text-sm font-semibold hover:bg-[#014582]/5 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    <Edit className="w-4 h-4" />
+                    Edit
+                  </button>
+                )}
                 <button
-                  onClick={() => onEdit?.(expense)}
-                  disabled={submitting}
-                  className="flex-1 min-w-[120px] px-4 py-2.5 border border-[#014582] text-[#014582] rounded-lg text-sm font-semibold hover:bg-[#014582]/5 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  onClick={() => onPost(expense.id)}
+                  disabled={submitting || !!exporting}
+                  className="flex-1 min-w-[110px] px-4 py-2.5 bg-green-500 text-white rounded-lg text-sm font-semibold hover:bg-green-600 transition-all disabled:opacity-50"
                 >
-                  <Edit className="w-4 h-4" />
-                  Edit
+                  Post Expense
                 </button>
-              )}
-              <button
-                onClick={() => onPost(expense.id)}
-                disabled={submitting}
-                className="flex-1 min-w-[120px] px-4 py-2.5 bg-green-500 text-white rounded-lg text-sm font-semibold hover:bg-green-600 transition-all disabled:opacity-50"
-              >
-                Post Expense
-              </button>
-              <button
-                onClick={() => onDelete(expense.id)}
-                disabled={submitting}
-                className="flex-1 min-w-[120px] px-4 py-2.5 border border-red-500 text-red-500 rounded-lg text-sm font-semibold hover:bg-red-50 transition-all disabled:opacity-50"
-              >
-                Delete
-              </button>
-            </div>
-          )}
+                <button
+                  onClick={() => onDelete(expense.id)}
+                  disabled={submitting || !!exporting}
+                  className="flex-1 min-w-[110px] px-4 py-2.5 border border-red-500 text-red-500 rounded-lg text-sm font-semibold hover:bg-red-50 transition-all disabled:opacity-50"
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
         </div>
+      </div>
+
+      <div className="fixed left-[-10000px] top-0" aria-hidden>
+        <MoneyVoucherReport ref={reportRef} data={voucherData} branding={branding} />
       </div>
     </div>
   );

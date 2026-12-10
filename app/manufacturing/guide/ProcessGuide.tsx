@@ -668,7 +668,7 @@ export function ProcessGuide() {
                 </p>
                 <div className="bg-slate-50 p-3 rounded-xl space-y-1 text-xs">
                   <p className="font-bold text-[#014582]">Fields & Cost Impact:</p>
-                  <p className="text-slate-700">• Name, Code, Department, Factory, Capacity / hour</p>
+                  <p className="text-slate-700">• Name, Code, Department, Capacity / hour</p>
                   <p className="text-slate-700">• Cost Per Hour (directly drives labor cost calculations in routing operations)</p>
                   <p className="text-slate-700">• Status: Active / Inactive / Maintenance</p>
                 </div>
@@ -888,7 +888,7 @@ export function ProcessGuide() {
               {[
                 { name: 'New Order', screen: 'Production Orders list', when: 'Creating a new production job.', does: 'Opens order creation form with auto-filled BOM and Routing defaults.', status: 'Draft', inv: 'None', next: 'Fill planned quantity & warehouses, then click Create Order.' },
                 { name: 'Release', screen: 'Production Order workspace', when: 'Material & shop floor are ready to start production.', does: 'Explodes BOM into material reservations, creates Work Orders from Routing, creates WIP record.', status: 'Released', inv: 'Reserves stock in Source Warehouse.', next: 'Issue materials to shop floor.' },
-                { name: 'Issue Selected Lines', screen: 'Production Order → Materials tab', when: 'Physically issuing raw materials to the factory line.', does: 'Issues selected lines in one atomic transaction, updates issued quantity, decreases raw material stock.', status: 'Materials Issued / In Progress', inv: 'Stock OUT from Source Warehouse.', next: 'Start production operations.' },
+                { name: 'Issue Selected Lines', screen: 'Production Order → Materials tab', when: 'Physically issuing raw materials to production.', does: 'Issues selected lines in one atomic transaction, updates issued quantity, decreases raw material stock.', status: 'Materials Issued / In Progress', inv: 'Stock OUT from Source Warehouse.', next: 'Start production operations.' },
                 { name: 'Start', screen: 'Production Order / Work Order card', when: 'Shop floor begins processing an operation.', does: 'Marks Work Order / Production Order as active with actual start date.', status: 'In Progress', inv: 'None (materials already issued).', next: 'Report operation output.' },
                 { name: 'Report', screen: 'Work Orders / Operations tab', when: 'Reporting completed good, scrap, rejected, or downtime on an operation.', does: 'Updates operation completion quantity and logs scrap/rejected units.', status: 'In Progress', inv: 'None.', next: 'Complete operation step.' },
                 { name: 'Complete & Receive FG', screen: 'Production Order → Output tab', when: 'Finished goods are produced and ready to enter warehouse stock.', does: 'Receives good quantity into FG Warehouse, updates produced/remaining quantity, releases remaining raw reservations if completed.', status: 'Completed (if remaining=0) or Partially Completed', inv: 'Stock IN to Finished Goods Warehouse.', next: 'Perform final quality check or press Close.' },

@@ -306,7 +306,18 @@ export const mfgWorkspaceService = {
       updatedAt: string | null;
     }>('post', `${DOCS}/${resource}/${id}/comment`, { comment }),
   report: (name: string, params: Record<string, string | number | undefined> = {}) =>
-    call<MfgReportResult>('get', `/api/manufacturing/reports/${name}${buildListQuery(params)}`)
+    call<MfgReportResult>('get', `/api/manufacturing/reports/${name}${buildListQuery(params)}`),
+  productDefaults: (productId: string) =>
+    call<{
+      product?: Record<string, unknown>;
+      bom?: {
+        id?: string;
+        routingId?: string;
+        defaultSourceWarehouse?: string;
+        defaultTargetWarehouse?: string;
+      };
+      routing?: Record<string, unknown>;
+    }>('get', `/api/manufacturing/product-defaults${buildListQuery({ productId })}`)
 };
 
 export const LINK_FIELD_TARGETS: Record<string, string> = {

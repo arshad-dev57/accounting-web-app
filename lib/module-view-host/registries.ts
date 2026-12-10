@@ -152,6 +152,7 @@ export const WAREHOUSE_KEEP_ALIVE_ROUTES = [
   '/warehouse/brands',
   '/warehouse/suppliers',
   '/warehouse/stock-movement',
+  '/warehouse/stock-ledger',
   '/warehouse/transfers',
   '/warehouse/locations',
   '/warehouse/customers',
@@ -159,7 +160,6 @@ export const WAREHOUSE_KEEP_ALIVE_ROUTES = [
   '/warehouse/reports/stock-summary',
   '/warehouse/reports/low-stock',
   '/warehouse/reports/expiry',
-  '/warehouse/reports',
   '/warehouse/product-settings',
 ] as const;
 
@@ -173,6 +173,7 @@ export const warehouseViewHostConfig: ModuleViewHostConfig = {
     '/warehouse/brands': loader(() => import('@/warehouse/brands/page'), 'BrandsPage'),
     '/warehouse/suppliers': loader(() => import('@/warehouse/suppliers/page'), 'SuppliersPage'),
     '/warehouse/stock-movement': loader(() => import('@/warehouse/stock-movement/page'), 'StockMovementPage'),
+    '/warehouse/stock-ledger': loader(() => import('@/warehouse/stock-ledger/page'), 'StockLedgerPage'),
     '/warehouse/transfers': loader(() => import('@/warehouse/transfers/page'), 'WarehouseTransfersPage'),
     '/warehouse/locations': loader(() => import('@/warehouse/locations/page'), 'LocationsPage'),
     '/warehouse/customers': loader(() => import('@/warehouse/customers/page'), 'CustomersPage'),
@@ -180,7 +181,6 @@ export const warehouseViewHostConfig: ModuleViewHostConfig = {
     '/warehouse/reports/stock-summary': loader(() => import('@/warehouse/reports/stock-summary/page'), 'StockSummaryReportPage'),
     '/warehouse/reports/low-stock': loader(() => import('@/warehouse/reports/low-stock/page'), 'LowStockReportPage'),
     '/warehouse/reports/expiry': loader(() => import('@/warehouse/reports/expiry/page'), 'ExpiryReportPage'),
-    '/warehouse/reports': loader(() => import('@/warehouse/reports/page'), 'WarehouseReportsPage'),
     '/warehouse/product-settings': loader(() => import('@/warehouse/product-settings/page'), 'ProductSettingsPage'),
   },
 };

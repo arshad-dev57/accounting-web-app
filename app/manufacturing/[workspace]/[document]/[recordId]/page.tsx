@@ -1,9 +1,7 @@
 'use client';
 
-// ERPNext form view. Fields, required flags and workflow buttons all come from
-// the document metadata the backend returns, and the lifecycle transitions run
-// server-side (POST /docs/:resource/:id/action/:key) — the browser never writes
-// a status by hand.
+// Manufacturing form view. Fields and workflow buttons come from backend
+// document metadata; lifecycle transitions run server-side.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -77,7 +75,7 @@ export default function MfgDocumentFormPage() {
     reset();
   }, [reset]);
 
-  // ERPNext Company Link defaults to the active company on new documents.
+  // Default company link to the active company on new documents.
   useEffect(() => {
     if (!isNew || !descriptor) return;
     const companyField = descriptor.fields.find((field) => field.t === 'company');
@@ -87,7 +85,68 @@ export default function MfgDocumentFormPage() {
     setValue(companyField.n, companyOptions[0].id);
   }, [isNew, descriptor, options, setValue]);
 
-  // ERPNext Department defaults Parent Department to the root "All Departments" group.
+  // Work Order: when Item changes, reload BOM + Routing options for that product
+  // and auto-pick recipe / routing / warehouses.
+  useEffect(() => {
+    if (resource !== 'work-order' || !descriptor) return;
+    const productId = String(values.productId || '');
+    if (!productId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [boms, routings, defaults] = await Promise.all([
+          mfgWorkspaceService.linkOptions(`bom?productId=${encodeURIComponent(productId)}`),
+          mfgWorkspaceService.linkOptions(`routing?productId=${encodeURIComponent(productId)}`),
+          mfgWorkspaceService.productDefaults(productId).catch(() => null)
+        ]);
+        if (cancelled) return;
+        setOptions((prev) => ({
+          ...prev,
+          bom: boms,
+          routing: routings
+        }));
+        const activeBom =
+          boms.find((o) => String((o as { status?: string }).status || '') === 'Active') || boms[0];
+        const activeRouting =
+          routings.find((o) => String((o as { status?: string }).status || '') === 'Active') ||
+          routings[0];
+        if (activeBom && !values.bomId) setValue('bomId', activeBom.id);
+        if (activeRouting && !values.routingId) setValue('routingId', activeRouting.id);
+        // If BOM carries a routing, prefer that
+        const bomRouting = (activeBom as { routingId?: string } | undefined)?.routingId;
+        if (bomRouting && !values.routingId) setValue('routingId', bomRouting);
+
+        const bomDefaults = (defaults as {
+          bom?: {
+            defaultSourceWarehouse?: string;
+            defaultTargetWarehouse?: string;
+            routingId?: string;
+          };
+        } | null)?.bom;
+        if (bomDefaults?.routingId && !values.routingId) setValue('routingId', bomDefaults.routingId);
+        if (bomDefaults?.defaultSourceWarehouse && !values.sourceWarehouseId) {
+          setValue('sourceWarehouseId', bomDefaults.defaultSourceWarehouse);
+        }
+        if (bomDefaults?.defaultTargetWarehouse && !values.finishedGoodsWarehouseId) {
+          setValue('finishedGoodsWarehouseId', bomDefaults.defaultTargetWarehouse);
+        }
+        // Fall back to first warehouse option when BOM has no defaults
+        const warehouses = options.warehouse || [];
+        if (!values.sourceWarehouseId && warehouses[0]) setValue('sourceWarehouseId', warehouses[0].id);
+        if (!values.finishedGoodsWarehouseId && warehouses[0]) {
+          setValue('finishedGoodsWarehouseId', warehouses[0].id);
+        }
+      } catch {
+        /* keep prior options */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to product pick
+  }, [resource, descriptor, values.productId, setValue]);
+
+  // Department defaults Parent Department to the root "All Departments" group.
   useEffect(() => {
     if (!isNew || !descriptor || resource !== 'department') return;
     const parentField = descriptor.fields.find((field) => field.n === 'parentId');
@@ -106,9 +165,12 @@ export default function MfgDocumentFormPage() {
   const editable = useMemo(() => {
     if (isNew) return true;
     if (!descriptor?.statuses || !row) return true;
-    // ERPNext locks a document once it moves out of its draft state
-    return String(row.status) === descriptor.statuses[0];
-  }, [isNew, descriptor, row]);
+    const status = String(row.status || '');
+    // Job cards are often created as Pending on Work Order release
+    if (resource === 'job-card') return ['Pending', 'Open'].includes(status);
+    // Lock document fields once it moves out of its draft state
+    return status === descriptor.statuses[0];
+  }, [isNew, descriptor, row, resource]);
 
   const title = useMemo(() => {
     if (!descriptor) return '';
@@ -135,8 +197,7 @@ export default function MfgDocumentFormPage() {
       if (isNew) {
         const created = await mfgWorkspaceService.create(resource, payload);
         toast.success(`${descriptor.doctype} created`);
-        // ERPNext reopens the saved document, so the form leaves "new" mode and
-        // the freshly minted name/code and workflow buttons become visible.
+        // Reopen the saved document so workflow buttons become visible.
         router.push(`/manufacturing/${workspaceSlug}/${resource}/${created.id}`);
       } else {
         await mfgWorkspaceService.update(resource, recordId, payload);
@@ -244,7 +305,7 @@ export default function MfgDocumentFormPage() {
           )}
           {!isNew &&
             actions.map((action) =>
-              action.allowed === false ? null : (
+              action.allowed === false || action.available === false ? null : (
                 <HRActionButton
                   key={action.key}
                   variant={action.action === 'approve' ? 'primary' : 'secondary'}
@@ -257,7 +318,6 @@ export default function MfgDocumentFormPage() {
               )
             )}
           {!isNew &&
-            editable &&
             (recordMeta?.buttons || descriptor.buttons || []).map((button) => (
               <HRActionButton
                 key={button.key}
@@ -290,7 +350,11 @@ export default function MfgDocumentFormPage() {
         <HRWorkflowNotice
           tone="amber"
           title={`${descriptor.doctype} is ${row?.status}`}
-          detail="Submitted documents can no longer be edited. Cancel it first to make changes."
+          detail={
+            resource === 'work-order'
+              ? 'This work order is locked for editing. Use Start, Issue Materials, or Complete to continue, or Cancel to stop it.'
+              : 'This document is locked. Cancel it first if you need to make changes.'
+          }
         />
       )}
 
@@ -309,6 +373,14 @@ export default function MfgDocumentFormPage() {
           optionsByTarget={options}
           errors={fieldErrors}
           disabled={!editable || descriptor.readOnly || saving}
+          isNew={isNew}
+          onLinkOptionCreated={(target, option) => {
+            setOptions((prev) => {
+              const current = prev[target] || [];
+              if (current.some((o) => o.id === option.id)) return prev;
+              return { ...prev, [target]: [option, ...current] };
+            });
+          }}
         />
       </HRCard>
 

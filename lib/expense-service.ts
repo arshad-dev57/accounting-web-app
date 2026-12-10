@@ -110,7 +110,8 @@ export interface CreateExpenseRequest {
   date: string;
   expenseType: string;
   expenseAccountId: string;
-  vendorId?: string;
+  vendorId?: string | null;
+  vendorName?: string;
   items?: ExpenseItem[];
   amount?: number;
   taxRate?: number;

@@ -29,6 +29,13 @@ import {
 } from 'lucide-react';
 import { incomeService, Income, IncomeStats, IncomeAccount, Customer, BankAccount } from '../../api/income/service';
 import TaxRateSelect from '../../../components/TaxRateSelect';
+import { loadPdfBranding, type PdfBranding } from '@/lib/pdf-branding';
+import {
+  MoneyVoucherReport,
+  downloadMoneyVoucherPdf,
+  printMoneyVoucher,
+  type MoneyVoucherData,
+} from '@/components/accounting/MoneyVoucherReport';
 
 // ─── TYPES ─────────────────────────────────────────────────────
 
@@ -386,13 +393,18 @@ export default function IncomePage() {
               <Link href="/accounting/dashboard" className="p-2 hover:bg-gray-100 rounded-lg transition-all">
                 <ArrowLeft className="w-5 h-5 text-gray-500" />
               </Link>
-              <h2 className="text-xl md:text-2xl font-bold text-gray-800 flex items-center gap-2">
-                <TrendingUp className="w-5 h-5 md:w-6 md:h-6 text-[#014582]" />
-                Income
-                <span className="text-xs md:text-sm font-normal text-gray-400 ml-1 md:ml-2">
-                  ({pagination.total} entries)
-                </span>
-              </h2>
+              <div>
+                <h2 className="text-xl md:text-2xl font-bold text-gray-800 flex items-center gap-2">
+                  <TrendingUp className="w-5 h-5 md:w-6 md:h-6 text-[#014582]" />
+                  Income Receipts
+                  <span className="text-xs md:text-sm font-normal text-gray-400 ml-1 md:ml-2">
+                    ({pagination.total} entries)
+                  </span>
+                </h2>
+                <p className="text-xs text-gray-500 mt-1 ml-8 md:ml-9">
+                  Normal money-in (customer or other) — not against a sales invoice
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-2 md:gap-3">
               <button
@@ -411,7 +423,7 @@ export default function IncomePage() {
                 className="flex items-center gap-1 md:gap-2 px-3 md:px-4 py-1.5 md:py-2 bg-[#014582] text-white rounded-lg text-xs md:text-sm font-semibold hover:bg-[#01366a] transition-all shadow-lg shadow-[#014582]/25"
               >
                 <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Add Income</span>
+                <span className="hidden sm:inline">New Receipt</span>
                 <span className="sm:hidden">Add</span>
               </button>
             </div>
@@ -657,6 +669,7 @@ export default function IncomePage() {
           getTypeColor={getTypeColor}
           getTypeIcon={getTypeIcon}
           submitting={submitting}
+          currencySymbol={currencySymbol}
         />
       )}
     </div>
@@ -688,11 +701,19 @@ function CreateIncomeForm({
   currencySymbol
 }: any) {
   const isEdit = Boolean(initialData?.id);
+  const initialPartyType: 'none' | 'customer' | 'other' = initialData?.customerId
+    ? 'customer'
+    : initialData?.customerName
+      ? 'other'
+      : 'none';
+
   const [formData, setFormData] = useState({
     date: toInputDate(initialData?.date),
     incomeType: initialData?.incomeType || 'Other Income',
     incomeAccountId: initialData?.incomeAccountId || initialData?.incomeAccount?.id || '',
+    partyType: initialPartyType as 'none' | 'customer' | 'other',
     customerId: initialData?.customerId || '',
+    customerName: initialData?.customerName || '',
     description: initialData?.description || '',
     reference: initialData?.reference || '',
     paymentMethod: initialData?.paymentMethod || 'Bank Transfer',
@@ -707,7 +728,7 @@ function CreateIncomeForm({
   );
   const [error, setError] = useState('');
 
-  // Standard receipt voucher: single amount + GL account (not product line-items)
+  // Standalone money receipt (no sales invoice link)
   const total = simpleAmount;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -728,13 +749,30 @@ function CreateIncomeForm({
       setError(`Please select a bank account for ${formData.paymentMethod}`);
       return;
     }
+    if (formData.partyType === 'customer' && !formData.customerId) {
+      setError('Select a customer, or switch Received From to Other / None');
+      return;
+    }
+    if (formData.partyType === 'other' && !formData.customerName.trim()) {
+      setError('Enter the party name money was received from');
+      return;
+    }
     setError('');
+
+    const partyCustomerId = formData.partyType === 'customer' ? formData.customerId : '';
+    const partyCustomerName =
+      formData.partyType === 'customer'
+        ? customers.find((c: any) => (c.id || c._id) === formData.customerId)?.name || ''
+        : formData.partyType === 'other'
+          ? formData.customerName.trim()
+          : '';
 
     onSave({
       date: formData.date,
       incomeType: formData.incomeType,
       incomeAccountId: formData.incomeAccountId,
-      customerId: formData.customerId || undefined,
+      customerId: partyCustomerId || null,
+      customerName: partyCustomerName,
       items: [],
       amount: simpleAmount,
       taxRate: 0,
@@ -750,9 +788,14 @@ function CreateIncomeForm({
       <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-gray-100 bg-gray-50">
         <div className="flex items-center gap-2 md:gap-3">
           <TrendingUp className="w-4 h-4 md:w-5 md:h-5 text-[#014582]" />
-          <h2 className="text-base md:text-lg font-bold text-gray-800">
-            {isEdit ? `Edit Income${initialData?.incomeNumber ? ` · ${initialData.incomeNumber}` : ''}` : 'Add Income'}
-          </h2>
+          <div>
+            <h2 className="text-base md:text-lg font-bold text-gray-800">
+              {isEdit ? `Edit Receipt${initialData?.incomeNumber ? ` · ${initialData.incomeNumber}` : ''}` : 'Money Receipt'}
+            </h2>
+            <p className="text-[11px] text-gray-500 mt-0.5">
+              Standalone cash/bank receipt — not linked to a sales invoice
+            </p>
+          </div>
         </div>
         <button onClick={onCancel} className="p-1.5 md:p-2 hover:bg-gray-200 rounded-lg transition-all">
           <X className="w-4 h-4 md:w-5 md:h-5 text-gray-500" />
@@ -811,21 +854,64 @@ function CreateIncomeForm({
             </select>
           </div>
 
-          {/* Customer */}
-          <div>
-            <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">Customer</label>
-            <select
-              value={formData.customerId}
-              onChange={(e) => setFormData(prev => ({ ...prev, customerId: e.target.value }))}
-              className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50"
-            >
-              <option value="">Select customer...</option>
-              {customers.map((cust: any) => (
-                <option key={cust.id || cust._id} value={cust.id || cust._id}>
-                  {cust.name}
-                </option>
+          {/* Received From — optional party, no invoice */}
+          <div className="space-y-2 rounded-lg border border-gray-100 bg-slate-50/70 p-3">
+            <label className="block text-xs md:text-sm font-semibold text-gray-700">Received From</label>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { key: 'none', label: 'None / Walk-in' },
+                  { key: 'customer', label: 'Customer' },
+                  { key: 'other', label: 'Other party' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      partyType: opt.key,
+                      customerId: opt.key === 'customer' ? prev.customerId : '',
+                      customerName: opt.key === 'other' ? prev.customerName : '',
+                    }))
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                    formData.partyType === opt.key
+                      ? 'bg-[#014582] text-white border-[#014582]'
+                      : 'bg-white text-gray-600 border-gray-200 hover:border-[#014582]/40'
+                  }`}
+                >
+                  {opt.label}
+                </button>
               ))}
-            </select>
+            </div>
+            {formData.partyType === 'customer' ? (
+              <select
+                value={formData.customerId}
+                onChange={(e) => setFormData((prev) => ({ ...prev, customerId: e.target.value }))}
+                className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-white"
+              >
+                <option value="">Select customer…</option>
+                {customers.map((cust: any) => (
+                  <option key={cust.id || cust._id} value={cust.id || cust._id}>
+                    {cust.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {formData.partyType === 'other' ? (
+              <input
+                type="text"
+                value={formData.customerName}
+                onChange={(e) => setFormData((prev) => ({ ...prev, customerName: e.target.value }))}
+                placeholder="Party / payer name"
+                className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-white"
+              />
+            ) : null}
+            <p className="text-[11px] text-gray-400">
+              For invoice collections use Sales Payments. This receipt does not settle any invoice.
+            </p>
           </div>
 
           <div>
@@ -952,11 +1038,71 @@ function IncomeDetailModal({
   getStatusIcon,
   getTypeColor,
   getTypeIcon,
-  submitting
+  submitting,
+  currencySymbol,
 }: any) {
   const Icon = getTypeIcon(income.incomeType);
   const typeColor = getTypeColor(income.incomeType);
   const canEdit = income.status !== 'Cancelled';
+  const reportRef = useRef<HTMLDivElement>(null);
+  const [branding, setBranding] = useState<PdfBranding | null>(null);
+  const [exporting, setExporting] = useState<'print' | 'pdf' | null>(null);
+
+  useEffect(() => {
+    void loadPdfBranding()
+      .then(setBranding)
+      .catch(() => setBranding(null));
+  }, []);
+
+  const voucherData: MoneyVoucherData = {
+    kind: 'income',
+    number: income.incomeNumber,
+    date: income.date,
+    status: income.status,
+    typeLabel: income.incomeType,
+    partyName: income.customerName || '',
+    accountLabel: 'Income Account',
+    accountCodeName: income.incomeAccount
+      ? `${income.incomeAccount.code} - ${income.incomeAccount.name}`
+      : undefined,
+    paymentMethod: income.paymentMethod,
+    reference: income.reference,
+    description: income.description,
+    currencySymbol,
+    subtotal: income.subtotal,
+    taxRate: income.taxRate,
+    taxAmount: income.taxAmount,
+    totalAmount: income.totalAmount,
+    items: income.items || [],
+  };
+
+  const handlePrint = async () => {
+    if (!reportRef.current) return;
+    setExporting('print');
+    try {
+      if (!branding) {
+        const loaded = await loadPdfBranding();
+        setBranding(loaded);
+      }
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      await printMoneyVoucher(reportRef.current, `Income Receipt ${income.incomeNumber}`);
+    } catch (err: any) {
+      alert(err?.message || 'Print failed');
+    } finally {
+      setTimeout(() => setExporting(null), 600);
+    }
+  };
+
+  const handlePdf = async () => {
+    setExporting('pdf');
+    try {
+      await downloadMoneyVoucherPdf(voucherData);
+    } catch (err: any) {
+      alert(err?.message || 'PDF export failed');
+    } finally {
+      setExporting(null);
+    }
+  };
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 md:p-4">
@@ -1000,7 +1146,7 @@ function IncomeDetailModal({
           <div className="space-y-3">
             {income.customerName && (
               <div className="flex items-center justify-between py-2 border-b border-gray-50">
-                <span className="text-xs text-gray-400 font-medium">Customer</span>
+                <span className="text-xs text-gray-400 font-medium">Received From</span>
                 <span className="text-sm font-medium text-gray-800">{income.customerName}</span>
               </div>
             )}
@@ -1030,7 +1176,6 @@ function IncomeDetailModal({
             )}
           </div>
 
-          {/* Items */}
           {income.items?.length > 0 && (
             <div className="border-t border-gray-100 pt-4 mt-4">
               <div className="flex items-center justify-between mb-3">
@@ -1051,40 +1196,59 @@ function IncomeDetailModal({
             </div>
           )}
 
-          {/* Actions */}
-          {(canEdit || income.status === 'Draft') && (
-            <div className="border-t border-gray-100 pt-4 mt-4 flex flex-wrap gap-3">
-              {canEdit && (
+          <div className="border-t border-gray-100 pt-4 mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => void handlePrint()}
+              disabled={!!exporting}
+              className="flex-1 min-w-[110px] px-4 py-2.5 border border-gray-200 text-gray-700 rounded-lg text-sm font-semibold hover:bg-gray-50 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {exporting === 'print' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={() => void handlePdf()}
+              disabled={!!exporting}
+              className="flex-1 min-w-[110px] px-4 py-2.5 bg-[#014582] text-white rounded-lg text-sm font-semibold hover:bg-[#01366a] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {exporting === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              PDF
+            </button>
+            {canEdit && (
+              <button
+                onClick={() => onEdit?.(income)}
+                disabled={submitting || !!exporting}
+                className="flex-1 min-w-[110px] px-4 py-2.5 border border-[#014582] text-[#014582] rounded-lg text-sm font-semibold hover:bg-[#014582]/5 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                <Edit className="w-4 h-4" />
+                Edit
+              </button>
+            )}
+            {income.status === 'Draft' && (
+              <>
                 <button
-                  onClick={() => onEdit?.(income)}
-                  disabled={submitting}
-                  className="flex-1 min-w-[120px] px-4 py-2.5 border border-[#014582] text-[#014582] rounded-lg text-sm font-semibold hover:bg-[#014582]/5 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  onClick={() => onPost(income.id)}
+                  disabled={submitting || !!exporting}
+                  className="flex-1 min-w-[110px] px-4 py-2.5 bg-green-500 text-white rounded-lg text-sm font-semibold hover:bg-green-600 transition-all disabled:opacity-50"
                 >
-                  <Edit className="w-4 h-4" />
-                  Edit
+                  Post Income
                 </button>
-              )}
-              {income.status === 'Draft' && (
-                <>
-                  <button
-                    onClick={() => onPost(income.id)}
-                    disabled={submitting}
-                    className="flex-1 min-w-[120px] px-4 py-2.5 bg-green-500 text-white rounded-lg text-sm font-semibold hover:bg-green-600 transition-all disabled:opacity-50"
-                  >
-                    Post Income
-                  </button>
-                  <button
-                    onClick={() => onDelete(income.id)}
-                    disabled={submitting}
-                    className="flex-1 min-w-[120px] px-4 py-2.5 border border-red-500 text-red-500 rounded-lg text-sm font-semibold hover:bg-red-50 transition-all disabled:opacity-50"
-                  >
-                    Delete
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+                <button
+                  onClick={() => onDelete(income.id)}
+                  disabled={submitting || !!exporting}
+                  className="flex-1 min-w-[110px] px-4 py-2.5 border border-red-500 text-red-500 rounded-lg text-sm font-semibold hover:bg-red-50 transition-all disabled:opacity-50"
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
         </div>
+      </div>
+
+      <div className="fixed left-[-10000px] top-0" aria-hidden>
+        <MoneyVoucherReport ref={reportRef} data={voucherData} branding={branding} />
       </div>
     </div>
   );

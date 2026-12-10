@@ -4,6 +4,7 @@ import React from 'react';
 import {
   ResponsiveContainer,
   ComposedChart,
+  BarChart,
   Bar,
   Line,
   XAxis,
@@ -26,8 +27,12 @@ const tooltipStyle = {
   color: '#1A1A2E',
 };
 
+function hasValues(rows?: Array<{ value?: number }>) {
+  return Array.isArray(rows) && rows.some((r) => Number(r?.value || 0) > 0);
+}
+
 function PieDonut({ rows }: { rows: Array<{ label: string; value: number; color?: string }> }) {
-  if (!rows || rows.length === 0) {
+  if (!hasValues(rows)) {
     return <p className="py-10 text-center text-xs text-[#7A8FA6]">No data available.</p>;
   }
   const colored = rows.map((r, i) => ({ ...r, color: r.color || MFG_PIE_COLORS[i % MFG_PIE_COLORS.length] }));
@@ -52,27 +57,49 @@ export function DashboardCharts({ prod, mat, qual, mach }: {
   qual: any;
   mach: any;
 }) {
+  const statusRows = prod.byStatus?.length ? prod.byStatus : prod.byBranch || [];
+  const shortageBars = (mat.shortage || []).map((s: any) => ({
+    label: s.productName || s.label || 'Material',
+    shortage: Number(s.shortageQty ?? s.value ?? 0),
+  }));
+
   return (
     <div className="space-y-6">
-      {/* PRODUCTION — Planned vs Actual */}
-      <MfgCard title="Production — Planned vs Actual">
-        {prod.plannedVsActual?.length ? (
-          <ResponsiveContainer width="100%" height={280}>
-            <ComposedChart data={prod.plannedVsActual} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#EDF1F7" />
-              <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-              <YAxis tick={{ fontSize: 10 }} />
-              <Tooltip contentStyle={tooltipStyle} />
-              <Legend wrapperStyle={{ fontSize: 10 }} />
-              <Bar dataKey="planned" name="Planned" fill="#0FA3E0" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="actual" name="Actual" fill="#2ECC71" radius={[4, 4, 0, 0]} />
-            </ComposedChart>
-          </ResponsiveContainer>
-        ) : <p className="py-10 text-center text-xs text-[#7A8FA6]">No production data.</p>}
-      </MfgCard>
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <div className="xl:col-span-2">
+          <MfgCard title="Production — Planned vs Actual">
+            {prod.plannedVsActual?.length ? (
+              <ResponsiveContainer width="100%" height={280}>
+                <ComposedChart data={prod.plannedVsActual} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#EDF1F7" />
+                  <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                  <YAxis tick={{ fontSize: 10 }} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  <Bar dataKey="planned" name="Planned" fill="#0FA3E0" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="actual" name="Actual" fill="#2ECC71" radius={[4, 4, 0, 0]} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            ) : <p className="py-10 text-center text-xs text-[#7A8FA6]">No production data.</p>}
+          </MfgCard>
+        </div>
+        <MfgCard title="Orders by Status">
+          {hasValues(statusRows) ? (
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={statusRows} layout="vertical" margin={{ top: 10, right: 16, left: 8, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#EDF1F7" horizontal={false} />
+                <XAxis type="number" tick={{ fontSize: 10 }} />
+                <YAxis type="category" dataKey="label" width={88} tick={{ fontSize: 10 }} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar dataKey="value" name="Orders" fill="#014582" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : <p className="py-10 text-center text-xs text-[#7A8FA6]">No status data.</p>}
+        </MfgCard>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <MfgCard title="Daily Production">
+        <MfgCard title="Daily Production (14 days)">
           {prod.daily?.length ? (
             <ResponsiveContainer width="100%" height={260}>
               <ComposedChart data={prod.daily} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
@@ -82,13 +109,13 @@ export function DashboardCharts({ prod, mat, qual, mach }: {
                 <Tooltip contentStyle={tooltipStyle} />
                 <Legend wrapperStyle={{ fontSize: 10 }} />
                 <Bar dataKey="produced" name="Produced" fill="#8E44AD" radius={[4, 4, 0, 0]} />
-                <Line dataKey="planned" name="Planned" stroke="#014582" strokeWidth={2} />
+                <Line type="monotone" dataKey="planned" name="Planned" stroke="#014582" strokeWidth={2} dot={false} />
               </ComposedChart>
             </ResponsiveContainer>
           ) : <p className="py-10 text-center text-xs text-[#7A8FA6]">No daily data.</p>}
         </MfgCard>
 
-        <MfgCard title="Monthly Production">
+        <MfgCard title="Monthly Production (12 months)">
           {prod.monthly?.length ? (
             <ResponsiveContainer width="100%" height={260}>
               <ComposedChart data={prod.monthly} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
@@ -98,41 +125,40 @@ export function DashboardCharts({ prod, mat, qual, mach }: {
                 <Tooltip contentStyle={tooltipStyle} />
                 <Legend wrapperStyle={{ fontSize: 10 }} />
                 <Bar dataKey="produced" name="Produced" fill="#014582" radius={[4, 4, 0, 0]} />
-                <Line dataKey="planned" name="Planned" stroke="#F39C12" strokeWidth={2} />
+                <Line type="monotone" dataKey="planned" name="Planned" stroke="#F39C12" strokeWidth={2} dot={false} />
               </ComposedChart>
             </ResponsiveContainer>
           ) : <p className="py-10 text-center text-xs text-[#7A8FA6]">No monthly data.</p>}
         </MfgCard>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <MfgCard title="Production by Product"><PieDonut rows={prod.byProduct || []} /></MfgCard>
-        <MfgCard title="Production by Branch / Factory"><PieDonut rows={prod.byBranch || []} /></MfgCard>
-      </div>
-
-      {/* MATERIALS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <MfgCard title="Material Consumption"><PieDonut rows={mat.consumption || []} /></MfgCard>
-        <MfgCard title="Raw Material Availability"><PieDonut rows={mat.rawAvailability || []} /></MfgCard>
+        <MfgCard title="Production by Product"><PieDonut rows={prod.byProduct || []} /></MfgCard>
+        <MfgCard title="Production by Branch"><PieDonut rows={prod.byBranch || []} /></MfgCard>
         <MfgCard title="WIP vs Finished Goods">
           <PieDonut rows={[...(mat.wip || []), ...(mat.finishedGoods || [])]} />
         </MfgCard>
       </div>
 
-      {mat.shortage && mat.shortage.length > 0 && (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <MfgCard title="Material Consumption"><PieDonut rows={mat.consumption || []} /></MfgCard>
         <MfgCard title="Top Material Shortages">
-          <div className="space-y-2">
-            {mat.shortage.slice(0, 8).map((s: any, i: number) => (
-              <div key={i} className="flex items-center justify-between text-sm">
-                <span className="font-medium text-[#1A1A2E]">{s.productName || s.label || 'Material'}</span>
-                <span className="text-[#E74C3C] font-bold">{s.shortageQty ?? s.value ?? 0}</span>
-              </div>
-            ))}
-          </div>
+          {shortageBars.length ? (
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={shortageBars} margin={{ top: 10, right: 10, left: -18, bottom: 40 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#EDF1F7" />
+                <XAxis dataKey="label" tick={{ fontSize: 9 }} interval={0} angle={-25} textAnchor="end" height={60} />
+                <YAxis tick={{ fontSize: 10 }} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar dataKey="shortage" name="Shortage Qty" fill="#E74C3C" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <p className="py-10 text-center text-xs text-[#7A8FA6]">No shortages.</p>
+          )}
         </MfgCard>
-      )}
+      </div>
 
-      {/* QUALITY */}
       <MfgCard title="Quality Summary">
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
           {[
@@ -148,12 +174,11 @@ export function DashboardCharts({ prod, mat, qual, mach }: {
             </div>
           ))}
         </div>
-        {qual.byStatus?.length ? (
+        {hasValues(qual.byStatus) ? (
           <div className="max-w-sm mx-auto"><PieDonut rows={qual.byStatus} /></div>
-        ) : <p className="py-6 text-center text-xs text-[#7A8FA6]">No quality data.</p>}
+        ) : <p className="py-6 text-center text-xs text-[#7A8FA6]">No quality inspections yet.</p>}
       </MfgCard>
 
-      {/* MACHINES */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <MfgCard title="Machine Status">
           <PieDonut rows={mach.statusChart?.length ? mach.statusChart : [

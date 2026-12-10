@@ -1,9 +1,6 @@
 'use client';
 
-// ERPNext report view for the screens each Manufacturing workspace links under "Reports".
-// Filter controls come from the backend report `filterDefs` (Monthly Attendance
-// Sheet, Hours Utilization, …). Reports that need Standard Working Hours surface
-// the same Message dialog ERPNext shows when Manufacturing Settings is empty.
+// Manufacturing report view. Filters come from backend report filterDefs.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
