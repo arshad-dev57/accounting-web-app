@@ -1,0 +1,576 @@
+/**
+ * Pakistan FBR-style Sales Tax Invoice PDF.
+ * Used when PDF report settings layout = "sales_tax".
+ */
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import QRCode from 'qrcode';
+import { applyBrandingToCompanyInfo } from './pdf-branding';
+import { loadPdfReportSettingsLocal } from './pdf-report-settings';
+
+export type SalesTaxInvoiceParty = {
+  name: string;
+  address?: string;
+  phone?: string;
+  strn?: string;
+  ntn?: string;
+};
+
+export type SalesTaxInvoiceLine = {
+  description: string;
+  hsCode?: string;
+  qty: number;
+  price: number;
+  value: number;
+  ratePct: number;
+  taxAmount: number;
+  furtherTax: number;
+  invoiceAmount: number;
+};
+
+export type SalesTaxInvoiceInput = {
+  invoiceNumber: string;
+  invoiceDate: string | Date;
+  statusLabel?: string;
+  supplier: SalesTaxInvoiceParty;
+  billTo: SalesTaxInvoiceParty;
+  items: SalesTaxInvoiceLine[];
+  comments?: string;
+  fbrInvoiceNumber?: string;
+  logo?: string;
+  signature?: string;
+  generatedAt?: Date;
+};
+
+function money(n: number) {
+  const v = Number.isFinite(n) ? n : 0;
+  return v.toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatDateShort(value: string | Date) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value || '—');
+  const day = String(d.getDate()).padStart(2, '0');
+  const mon = d.toLocaleString('en-US', { month: 'short' });
+  const yy = String(d.getFullYear()).slice(-2);
+  return `${day}-${mon}-${yy}`;
+}
+
+function formatGenerated(value: Date) {
+  const day = String(value.getDate()).padStart(2, '0');
+  const mon = value.toLocaleString('en-US', { month: 'short' });
+  const year = value.getFullYear();
+  const hh = String(value.getHours()).padStart(2, '0');
+  const mm = String(value.getMinutes()).padStart(2, '0');
+  return `${day}-${mon}-${year} ${hh}:${mm}`;
+}
+
+function partyField(label: string, value?: string) {
+  return `${label}: ${value && String(value).trim() ? value : '—'}`;
+}
+
+function resolveLogoSrc(raw?: string) {
+  if (!raw) return '';
+  if (raw.startsWith('data:') || raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('blob:')) {
+    return raw;
+  }
+  if (raw.startsWith('/')) return raw;
+  return raw;
+}
+
+async function loadImageDataUrl(src: string): Promise<string | null> {
+  if (!src) return null;
+  if (src.startsWith('data:')) return src;
+  try {
+    const res = await fetch(src);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+function drawPartyBox(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  title: string,
+  party: SalesTaxInvoiceParty
+) {
+  doc.setDrawColor(0);
+  doc.setLineWidth(0.4);
+  doc.rect(x, y, w, h);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text(title, x + 3, y + 6);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  let ty = y + 12;
+  const lines = [
+    partyField('Name', party.name),
+    partyField('Address', party.address),
+    partyField('Telephone No', party.phone),
+    partyField('STRN', party.strn),
+    partyField('NTN', party.ntn),
+  ];
+  for (const line of lines) {
+    const wrapped = doc.splitTextToSize(line, w - 6);
+    doc.text(wrapped, x + 3, ty);
+    ty += wrapped.length * 4 + 1.5;
+  }
+}
+
+function drawFbrBadge(doc: jsPDF, x: number, y: number) {
+  // Simple FBR DIGITIAL INVOICING SYSTEM badge (no external asset)
+  doc.setFillColor(20, 90, 50);
+  doc.roundedRect(x, y, 42, 18, 1, 1, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.text('FBR', x + 21, y + 7, { align: 'center' });
+  doc.setFontSize(4.5);
+  doc.text('DIGITAL INVOICING', x + 21, y + 11.5, { align: 'center' });
+  doc.text('SYSTEM', x + 21, y + 15, { align: 'center' });
+  doc.setTextColor(0, 0, 0);
+}
+
+export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): Promise<jsPDF> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 10;
+  const contentW = pageW - margin * 2;
+  let y = margin;
+
+  const logoSrc = resolveLogoSrc(input.logo);
+  const logoData = logoSrc ? await loadImageDataUrl(logoSrc) : null;
+  const signatureData = input.signature ? await loadImageDataUrl(resolveLogoSrc(input.signature)) : null;
+
+  // ── Header: logo + company (left), LOCKED (right) ──
+  const headerTop = y;
+  if (logoData) {
+    try {
+      doc.addImage(logoData, 'PNG', margin, y, 28, 18);
+    } catch {
+      // ignore bad logo
+    }
+  } else {
+    doc.setDrawColor(180);
+    doc.setLineWidth(0.3);
+    doc.rect(margin, y, 28, 18);
+    doc.setFontSize(7);
+    doc.setTextColor(150);
+    doc.text('LOGO', margin + 14, y + 10, { align: 'center' });
+    doc.setTextColor(0);
+  }
+
+  const companyX = margin + 32;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(input.supplier.name || 'Company', companyX, y + 6);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  let companyY = y + 11;
+  if (input.supplier.address) {
+    const addr = doc.splitTextToSize(input.supplier.address, 90);
+    doc.text(addr, companyX, companyY);
+    companyY += addr.length * 3.6;
+  }
+  if (input.supplier.phone) {
+    doc.text(`Tel: ${input.supplier.phone}`, companyX, companyY);
+    companyY += 4;
+  }
+
+  // LOCKED box top-right
+  const lockedW = 28;
+  const lockedH = 10;
+  const lockedX = pageW - margin - lockedW;
+  doc.setDrawColor(0);
+  doc.setLineWidth(0.5);
+  doc.rect(lockedX, headerTop, lockedW, lockedH);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('LOCKED', lockedX + lockedW / 2, headerTop + 6.5, { align: 'center' });
+
+  y = Math.max(headerTop + 22, companyY + 2);
+
+  // ── Title block LEFT (per user request) ──
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text('SALES TAX INVOICE', margin, y);
+  y += 6;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.text(`Date: ${formatDateShort(input.invoiceDate)}`, margin, y);
+  y += 5;
+  doc.text(`Invoice No: ${input.invoiceNumber}`, margin, y);
+  y += 8;
+
+  // ── SUPPLIER | BILL TO ──
+  const partyH = 42;
+  const half = contentW / 2;
+  drawPartyBox(doc, margin, y, half, partyH, 'SUPPLIER', input.supplier);
+  drawPartyBox(doc, margin + half, y, half, partyH, 'BILL TO', input.billTo);
+  y += partyH + 6;
+
+  // ── Items table ──
+  const rows = input.items.map((item, i) => [
+    String(i + 1),
+    item.description || '—',
+    item.hsCode || '—',
+    String(item.qty ?? 0),
+    money(item.price),
+    money(item.value),
+    `${Number(item.ratePct || 0)}%`,
+    money(item.taxAmount),
+    money(item.furtherTax),
+    money(item.invoiceAmount),
+  ]);
+
+  const totals = input.items.reduce(
+    (acc, item) => {
+      acc.value += Number(item.value) || 0;
+      acc.tax += Number(item.taxAmount) || 0;
+      acc.further += Number(item.furtherTax) || 0;
+      acc.invoice += Number(item.invoiceAmount) || 0;
+      return acc;
+    },
+    { value: 0, tax: 0, further: 0, invoice: 0 }
+  );
+
+  autoTable(doc, {
+    startY: y,
+    head: [['#', 'Description', 'HS Code', 'Qty', 'Price', 'Value', 'Rate %', 'Tax Amount', 'Further Tax', 'Invoice Amount']],
+    body: rows,
+    foot: [[
+      { content: 'Total', colSpan: 5, styles: { halign: 'right', fontStyle: 'bold' } },
+      { content: money(totals.value), styles: { fontStyle: 'bold', halign: 'right' } },
+      '',
+      { content: money(totals.tax), styles: { fontStyle: 'bold', halign: 'right' } },
+      { content: money(totals.further), styles: { fontStyle: 'bold', halign: 'right' } },
+      { content: money(totals.invoice), styles: { fontStyle: 'bold', halign: 'right' } },
+    ]],
+    theme: 'grid',
+    styles: {
+      fontSize: 7,
+      cellPadding: 1.6,
+      lineColor: [0, 0, 0],
+      lineWidth: 0.25,
+      textColor: [0, 0, 0],
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: [245, 245, 245],
+      textColor: [0, 0, 0],
+      fontStyle: 'bold',
+      halign: 'center',
+    },
+    footStyles: {
+      fillColor: [255, 255, 255],
+      textColor: [0, 0, 0],
+    },
+    columnStyles: {
+      0: { cellWidth: 8, halign: 'center' },
+      1: { cellWidth: 38, halign: 'left' },
+      2: { cellWidth: 18, halign: 'center' },
+      3: { cellWidth: 12, halign: 'center' },
+      4: { cellWidth: 18, halign: 'right' },
+      5: { cellWidth: 20, halign: 'right' },
+      6: { cellWidth: 14, halign: 'center' },
+      7: { cellWidth: 20, halign: 'right' },
+      8: { cellWidth: 20, halign: 'right' },
+      9: { cellWidth: 22, halign: 'right' },
+    },
+    margin: { left: margin, right: margin },
+  });
+
+  y = ((doc as any).lastAutoTable?.finalY || y) + 6;
+
+  // ── Signature | Comments ──
+  const footBoxH = 28;
+  if (y + footBoxH + 40 > pageH - margin) {
+    doc.addPage();
+    y = margin;
+  }
+  doc.setDrawColor(0);
+  doc.setLineWidth(0.4);
+  doc.rect(margin, y, half, footBoxH);
+  doc.rect(margin + half, y, half, footBoxH);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('Signature', margin + 3, y + 6);
+  doc.text('COMMENTS', margin + half + 3, y + 6);
+
+  if (signatureData) {
+    try {
+      doc.addImage(signatureData, 'PNG', margin + 8, y + 8, 40, 14);
+    } catch {
+      /* ignore */
+    }
+  } else {
+    doc.setDrawColor(160);
+    doc.line(margin + 8, y + 20, margin + half - 8, y + 20);
+  }
+
+  if (input.comments) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    const commentLines = doc.splitTextToSize(input.comments, half - 6);
+    doc.text(commentLines, margin + half + 3, y + 12);
+  }
+
+  y += footBoxH + 8;
+
+  // ── FBR footer ──
+  const fbrNo =
+    input.fbrInvoiceNumber ||
+    // Placeholder pattern when FBR number not yet integrated
+    `${String(input.invoiceNumber || 'INV').replace(/\W/g, '').toUpperCase().padEnd(8, '0').slice(0, 8)}${Date.now().toString().slice(-10)}XXXXXXXXXXXXXXXXXXXXXXXX`.slice(0, 42);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`FBR Invoice Number ${fbrNo}`, pageW / 2, y, { align: 'center' });
+  y += 4;
+
+  const qrPayload = `FBR:${fbrNo}|INV:${input.invoiceNumber}|DATE:${formatDateShort(input.invoiceDate)}`;
+  let qrDataUrl: string | null = null;
+  try {
+    qrDataUrl = await QRCode.toDataURL(qrPayload, {
+      margin: 0,
+      width: 120,
+      errorCorrectionLevel: 'M',
+    });
+  } catch {
+    qrDataUrl = null;
+  }
+
+  const badgeX = pageW / 2 - 36;
+  drawFbrBadge(doc, badgeX, y);
+  if (qrDataUrl) {
+    try {
+      doc.addImage(qrDataUrl, 'PNG', pageW / 2 + 10, y - 1, 20, 20);
+    } catch {
+      doc.rect(pageW / 2 + 10, y - 1, 20, 20);
+    }
+  } else {
+    doc.rect(pageW / 2 + 10, y - 1, 20, 20);
+  }
+
+  y += 24;
+  doc.setFontSize(7);
+  doc.setTextColor(80);
+  doc.text(
+    `Generated: ${formatGenerated(input.generatedAt || new Date())}`,
+    pageW - margin,
+    Math.max(y, pageH - 8),
+    { align: 'right' }
+  );
+  doc.setTextColor(0);
+
+  return doc;
+}
+
+function pickTaxId(...values: Array<string | null | undefined>) {
+  for (const v of values) {
+    if (v && String(v).trim()) return String(v).trim();
+  }
+  return '';
+}
+
+/** Build Sales Tax Invoice input from a sales invoice API payload + company info. */
+export function buildSalesTaxInvoiceInput(
+  invoice: any,
+  company: {
+    name?: string;
+    address?: string;
+    phone?: string;
+    email?: string;
+    logo?: string;
+    taxId?: string;
+    strn?: string;
+    ntn?: string;
+  },
+  extras?: { signature?: string }
+): SalesTaxInvoiceInput {
+  const customer = invoice.customer || {};
+  const items: SalesTaxInvoiceLine[] = (invoice.items || []).map((item: any) => {
+    const qty = Number(item.quantity ?? item.qty ?? 0);
+    const price = Number(item.unitPrice ?? item.price ?? 0);
+    const discount = Number(item.discount || 0);
+    const value = Number(
+      item.taxableAmount ??
+        item.subtotal ??
+        qty * price * (1 - discount / 100)
+    );
+    const ratePct = Number(item.taxRate ?? item.taxPercent ?? 0);
+    const taxAmount = Number(item.taxAmount ?? (value * ratePct) / 100);
+    const furtherTax = Number(item.furtherTax ?? item.furtherTaxAmount ?? 0);
+    const invoiceAmount = Number(
+      item.lineTotal ?? item.invoiceAmount ?? value + taxAmount + furtherTax
+    );
+    return {
+      description: item.productName || item.name || item.description || 'Item',
+      hsCode: item.hsCode || item.product?.hsCode || '',
+      qty,
+      price,
+      value,
+      ratePct,
+      taxAmount,
+      furtherTax,
+      invoiceAmount,
+    };
+  });
+
+  const companyNtn = pickTaxId(company.ntn, company.taxId);
+  const companyStrn = pickTaxId(company.strn, company.taxId);
+  const customerNtn = pickTaxId(customer.taxId, customer.ntn, invoice.customerTaxId);
+  const customerStrn = pickTaxId(customer.strn, customer.gstNumber, customer.taxId, invoice.customerStrn);
+
+  return {
+    invoiceNumber: String(invoice.invoiceNumber || invoice.number || '—'),
+    invoiceDate: invoice.invoiceDate || invoice.date || new Date(),
+    statusLabel: invoice.invoiceStatus || invoice.status || 'LOCKED',
+    supplier: {
+      name: company.name || 'Company',
+      address: company.address || '',
+      phone: company.phone || '',
+      strn: companyStrn,
+      ntn: companyNtn,
+    },
+    billTo: {
+      name: invoice.customerName || customer.name || 'Customer',
+      address:
+        invoice.customerAddress ||
+        customer.address ||
+        [customer.city, customer.country].filter(Boolean).join(', '),
+      phone: invoice.customerPhone || customer.phone || '',
+      strn: customerStrn,
+      ntn: customerNtn,
+    },
+    items,
+    comments: invoice.notes || invoice.comments || '',
+    fbrInvoiceNumber: invoice.fbrInvoiceNumber || invoice.fbrNumber || undefined,
+    logo: company.logo,
+    signature: extras?.signature,
+    generatedAt: new Date(),
+  };
+}
+
+export async function downloadSalesTaxInvoicePDF(
+  invoice: any,
+  companyInfo?: any,
+  filename?: string
+): Promise<void> {
+  const { branding, company } = await applyBrandingToCompanyInfo(companyInfo || {});
+  const settings = loadPdfReportSettingsLocal();
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const profile = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('userProfile') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const source = profile?.organizationName ? profile : user;
+  const bd = source?.businessDetails || {};
+  const activeCompany = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('activeCompany') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+
+  const taxId =
+    activeCompany?.taxRegistrationNumber ||
+    bd?.taxRegistrationNumber ||
+    bd?.taxId ||
+    companyInfo?.taxId ||
+    '';
+
+  const input = buildSalesTaxInvoiceInput(
+    invoice,
+    {
+      name: company.name || companyInfo?.name,
+      address: company.address || companyInfo?.address,
+      phone: company.phone || companyInfo?.phone || source?.contactNo || source?.phone,
+      logo: company.logo || companyInfo?.logo,
+      taxId,
+      strn: taxId,
+      ntn: taxId,
+    },
+    { signature: branding.showSignature ? branding.signatureDataUrl || branding.signature : undefined }
+  );
+
+  const doc = await generateSalesTaxInvoicePdf(input);
+  const number = invoice.invoiceNumber || 'invoice';
+  doc.save(filename || `Sales_Tax_Invoice_${number}.pdf`);
+}
+
+export async function generateSalesTaxInvoicePDFBlob(
+  invoice: any,
+  companyInfo?: any
+): Promise<Blob> {
+  const { branding, company } = await applyBrandingToCompanyInfo(companyInfo || {});
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const profile = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('userProfile') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const source = profile?.organizationName ? profile : user;
+  const bd = source?.businessDetails || {};
+  const activeCompany = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('activeCompany') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const taxId =
+    activeCompany?.taxRegistrationNumber ||
+    bd?.taxRegistrationNumber ||
+    bd?.taxId ||
+    companyInfo?.taxId ||
+    '';
+
+  const input = buildSalesTaxInvoiceInput(
+    invoice,
+    {
+      name: company.name || companyInfo?.name,
+      address: company.address || companyInfo?.address,
+      phone: company.phone || companyInfo?.phone || source?.contactNo || source?.phone,
+      logo: company.logo || companyInfo?.logo,
+      taxId,
+      strn: taxId,
+      ntn: taxId,
+    },
+    { signature: branding.showSignature ? branding.signatureDataUrl || branding.signature : undefined }
+  );
+  const doc = await generateSalesTaxInvoicePdf(input);
+  return doc.output('blob');
+}

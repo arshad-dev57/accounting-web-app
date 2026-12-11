@@ -14,7 +14,8 @@ export type PdfReportSettings = {
   showCompanyName: boolean;
   showAddress: boolean;
   showPageNumbers: boolean;
-  layout: 'classic' | 'modern' | 'minimal' | string;
+  /** classic / modern / minimal = general reports; sales_tax = FBR-style sales invoice */
+  layout: 'classic' | 'modern' | 'minimal' | 'sales_tax' | string;
   logoPosition: 'left' | 'center' | 'right' | string;
   headerSubtitle: string;
   footerText: string;
@@ -56,7 +57,7 @@ export function normalizePdfReportSettings(
 
   const src = { ...asRecord, ...nested };
 
-  const layouts = ['classic', 'modern', 'minimal'];
+  const layouts = ['classic', 'modern', 'minimal', 'sales_tax'];
   const positions = ['left', 'center', 'right'];
   const layout = String(src.layout || 'classic');
   const logoPosition = String(src.logoPosition || 'left');

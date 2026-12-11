@@ -102,11 +102,23 @@ export class PDFService {
   }
 
   static async downloadInvoicePDF(invoiceData: any, companyInfo?: any, filename?: string): Promise<void> {
-    const { createInvoicePDFData } = require('./pdf-generator');
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    const pdfData = createInvoicePDFData(invoiceData, finalCompanyInfo);
     const number = invoiceData.invoiceNumber || 'invoice';
     const isSales = Boolean(invoiceData.customerName || invoiceData.customerId);
+
+    // Sales Tax Invoice format (selected in Settings → PDF Reports)
+    if (isSales && this.getSelectedInvoiceLayout() === 'sales_tax') {
+      const { downloadSalesTaxInvoicePDF } = require('./pdf-sales-tax-invoice');
+      await downloadSalesTaxInvoicePDF(
+        invoiceData,
+        finalCompanyInfo,
+        filename || `Sales_Tax_Invoice_${number}.pdf`
+      );
+      return;
+    }
+
+    const { createInvoicePDFData } = require('./pdf-generator');
+    const pdfData = createInvoicePDFData(invoiceData, finalCompanyInfo);
     await this.downloadPDF(
       pdfData,
       filename || `${isSales ? 'Sales' : 'Purchase'}_Invoice_${number}.pdf`
@@ -136,10 +148,28 @@ export class PDFService {
   }
 
   static async generateInvoicePDFBlob(invoiceData: any, companyInfo?: any): Promise<Blob> {
-    const { createInvoicePDFData } = require('./pdf-generator');
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
+    const isSales = Boolean(invoiceData.customerName || invoiceData.customerId);
+
+    if (isSales && this.getSelectedInvoiceLayout() === 'sales_tax') {
+      const { generateSalesTaxInvoicePDFBlob } = require('./pdf-sales-tax-invoice');
+      return generateSalesTaxInvoicePDFBlob(invoiceData, finalCompanyInfo);
+    }
+
+    const { createInvoicePDFData } = require('./pdf-generator');
     const pdfData = createInvoicePDFData(invoiceData, finalCompanyInfo);
     return this.generatePDFBlob(pdfData);
+  }
+
+  /** Layout chosen in Settings → PDF Reports (classic / modern / minimal / sales_tax). */
+  private static getSelectedInvoiceLayout(): string {
+    try {
+      const { loadPdfReportSettingsLocal } = require('./pdf-report-settings');
+      const local = loadPdfReportSettingsLocal();
+      return String(local?.layout || 'classic');
+    } catch {
+      return 'classic';
+    }
   }
 
   static async generateGoodsReceivingPDFBlob(grnData: any, companyInfo?: any): Promise<Blob> {

@@ -30,6 +30,7 @@ const LAYOUTS = [
   { value: 'classic', label: 'Classic' },
   { value: 'modern', label: 'Modern' },
   { value: 'minimal', label: 'Minimal' },
+  { value: 'sales_tax', label: 'Sales Tax Invoice' },
 ] as const;
 
 const LOGO_POSITIONS = [
@@ -329,32 +330,53 @@ export default function PdfReportSettingsPage() {
             </div>
           </SectionCard>
 
-          <SectionCard title="Layout" subtitle="PDF structure" icon={LayoutTemplate}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <SectionCard
+            title="Invoice / Report format"
+            subtitle="Sales invoices follow the selected format when you print or download PDF"
+            icon={LayoutTemplate}
+          >
+            <div className="space-y-4">
               <Field label="Template">
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {LAYOUTS.map((l) => (
-                    <Chip
+                    <button
                       key={l.value}
-                      active={settings.layout === l.value}
+                      type="button"
                       onClick={() => update('layout', l.value)}
-                      label={l.label}
-                    />
+                      className={`text-left rounded-xl border px-3 py-2.5 transition-all ${
+                        settings.layout === l.value
+                          ? 'border-[#1088dd] bg-[#1088dd]/10 ring-1 ring-[#1088dd]/40'
+                          : 'border-gray-200 hover:border-gray-300 bg-white'
+                      }`}
+                    >
+                      <p className="text-sm font-semibold text-gray-900">{l.label}</p>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        {l.value === 'sales_tax'
+                          ? 'FBR-style Sales Tax Invoice with supplier / bill-to, HS code & tax columns'
+                          : l.value === 'classic'
+                            ? 'Standard branded report layout'
+                            : l.value === 'modern'
+                              ? 'Clean modern report layout'
+                              : 'Minimal compact report layout'}
+                      </p>
+                    </button>
                   ))}
                 </div>
               </Field>
-              <Field label="Logo position">
-                <div className="flex flex-wrap gap-2">
-                  {LOGO_POSITIONS.map((p) => (
-                    <Chip
-                      key={p.value}
-                      active={settings.logoPosition === p.value}
-                      onClick={() => update('logoPosition', p.value)}
-                      label={p.label}
-                    />
-                  ))}
-                </div>
-              </Field>
+              {settings.layout !== 'sales_tax' && (
+                <Field label="Logo position">
+                  <div className="flex flex-wrap gap-2">
+                    {LOGO_POSITIONS.map((p) => (
+                      <Chip
+                        key={p.value}
+                        active={settings.logoPosition === p.value}
+                        onClick={() => update('logoPosition', p.value)}
+                        label={p.label}
+                      />
+                    ))}
+                  </div>
+                </Field>
+              )}
             </div>
           </SectionCard>
 
@@ -410,73 +432,90 @@ export default function PdfReportSettingsPage() {
 
         {/* Right column */}
         <div className="xl:col-span-2 space-y-4">
-          <SectionCard title="Live preview" subtitle={`${settings.layout} layout`} icon={FileText}>
-            <div
-              className="rounded-xl border border-gray-200 overflow-hidden bg-white shadow-sm"
-              style={{ borderTop: `4px solid ${settings.accentColor}` }}
-            >
-              <div className={`p-4 flex ${previewJustify} items-center gap-3 border-b border-gray-100`}>
-                {settings.showLogo && logoPreview ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={logoPreview} alt="Logo" className="h-10 object-contain max-w-[120px]" />
-                ) : settings.showLogo ? (
-                  <div
-                    className="w-10 h-10 rounded-lg flex items-center justify-center text-white text-xs font-bold"
-                    style={{ backgroundColor: settings.accentColor }}
-                  >
-                    LOGO
-                  </div>
-                ) : null}
-                <div className={settings.logoPosition === 'center' ? 'text-center' : ''}>
-                  {settings.showCompanyName && (
-                    <p className="text-sm font-bold text-gray-900">
-                      {settings.companyName || 'Company Name'}
-                    </p>
-                  )}
-                  {settings.headerSubtitle && (
-                    <p className="text-[11px] text-gray-500">{settings.headerSubtitle}</p>
-                  )}
-                  {settings.showAddress && settings.companyAddress && (
-                    <p className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">
-                      {settings.companyAddress}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-4 space-y-2">
-                <div className="h-3 bg-gray-100 rounded w-2/3" />
-                <div className="h-3 bg-gray-100 rounded w-full" />
-                <div className="h-3 bg-gray-100 rounded w-5/6" />
-                <div className="mt-4 grid grid-cols-3 gap-2">
-                  <div className="h-8 rounded bg-gray-50 border border-gray-100" />
-                  <div className="h-8 rounded bg-gray-50 border border-gray-100" />
-                  <div className="h-8 rounded bg-gray-50 border border-gray-100" />
-                </div>
-              </div>
-
-              <div className="px-4 py-3 border-t border-gray-100 flex items-end justify-between gap-3">
-                <p className="text-[10px] text-gray-400 flex-1">{settings.footerText}</p>
-                {settings.showSignature && (
-                  <div className="text-right">
-                    {signaturePreview ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={signaturePreview}
-                        alt="Signature"
-                        className="h-8 object-contain ml-auto mb-1 max-w-[100px]"
-                      />
-                    ) : (
-                      <div className="h-8 w-24 border-b border-gray-300 mb-1 ml-auto" />
+          <SectionCard
+            title="Live preview"
+            subtitle={
+              settings.layout === 'sales_tax'
+                ? 'Sales Tax Invoice (print / PDF)'
+                : `${settings.layout} layout`
+            }
+            icon={FileText}
+          >
+            {settings.layout === 'sales_tax' ? (
+              <SalesTaxInvoicePreview
+                companyName={settings.companyName || 'M/s Your Company'}
+                companyAddress={settings.companyAddress || 'Company address'}
+                logoPreview={settings.showLogo ? logoPreview : ''}
+                signaturePreview={settings.showSignature ? signaturePreview : ''}
+              />
+            ) : (
+              <div
+                className="rounded-xl border border-gray-200 overflow-hidden bg-white shadow-sm"
+                style={{ borderTop: `4px solid ${settings.accentColor}` }}
+              >
+                <div className={`p-4 flex ${previewJustify} items-center gap-3 border-b border-gray-100`}>
+                  {settings.showLogo && logoPreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logoPreview} alt="Logo" className="h-10 object-contain max-w-[120px]" />
+                  ) : settings.showLogo ? (
+                    <div
+                      className="w-10 h-10 rounded-lg flex items-center justify-center text-white text-xs font-bold"
+                      style={{ backgroundColor: settings.accentColor }}
+                    >
+                      LOGO
+                    </div>
+                  ) : null}
+                  <div className={settings.logoPosition === 'center' ? 'text-center' : ''}>
+                    {settings.showCompanyName && (
+                      <p className="text-sm font-bold text-gray-900">
+                        {settings.companyName || 'Company Name'}
+                      </p>
                     )}
-                    <p className="text-[10px] text-gray-500">{settings.signatureLabel}</p>
+                    {settings.headerSubtitle && (
+                      <p className="text-[11px] text-gray-500">{settings.headerSubtitle}</p>
+                    )}
+                    {settings.showAddress && settings.companyAddress && (
+                      <p className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">
+                        {settings.companyAddress}
+                      </p>
+                    )}
                   </div>
+                </div>
+
+                <div className="p-4 space-y-2">
+                  <div className="h-3 bg-gray-100 rounded w-2/3" />
+                  <div className="h-3 bg-gray-100 rounded w-full" />
+                  <div className="h-3 bg-gray-100 rounded w-5/6" />
+                  <div className="mt-4 grid grid-cols-3 gap-2">
+                    <div className="h-8 rounded bg-gray-50 border border-gray-100" />
+                    <div className="h-8 rounded bg-gray-50 border border-gray-100" />
+                    <div className="h-8 rounded bg-gray-50 border border-gray-100" />
+                  </div>
+                </div>
+
+                <div className="px-4 py-3 border-t border-gray-100 flex items-end justify-between gap-3">
+                  <p className="text-[10px] text-gray-400 flex-1">{settings.footerText}</p>
+                  {settings.showSignature && (
+                    <div className="text-right">
+                      {signaturePreview ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={signaturePreview}
+                          alt="Signature"
+                          className="h-8 object-contain ml-auto mb-1 max-w-[100px]"
+                        />
+                      ) : (
+                        <div className="h-8 w-24 border-b border-gray-300 mb-1 ml-auto" />
+                      )}
+                      <p className="text-[10px] text-gray-500">{settings.signatureLabel}</p>
+                    </div>
+                  )}
+                </div>
+                {settings.showPageNumbers && (
+                  <div className="text-center text-[10px] text-gray-400 pb-2">Page 1</div>
                 )}
               </div>
-              {settings.showPageNumbers && (
-                <div className="text-center text-[10px] text-gray-400 pb-2">Page 1</div>
-              )}
-            </div>
+            )}
           </SectionCard>
 
           <SectionCard title="Accent color" icon={Palette}>
@@ -545,6 +584,136 @@ export default function PdfReportSettingsPage() {
           box-shadow: 0 0 0 2px rgba(16, 136, 221, 0.15);
         }
       `}</style>
+    </div>
+  );
+}
+
+function SalesTaxInvoicePreview({
+  companyName,
+  companyAddress,
+  logoPreview,
+  signaturePreview,
+}: {
+  companyName: string;
+  companyAddress: string;
+  logoPreview: string;
+  signaturePreview: string;
+}) {
+  return (
+    <div className="rounded-xl border border-gray-300 overflow-hidden bg-white shadow-sm text-[10px] text-gray-800">
+      <div className="p-3 flex items-start justify-between gap-2 border-b border-gray-200">
+        <div className="flex items-start gap-2 min-w-0">
+          {logoPreview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logoPreview} alt="Logo" className="h-12 w-12 object-contain border border-gray-200 rounded" />
+          ) : (
+            <div className="h-12 w-12 border border-dashed border-gray-300 rounded flex items-center justify-center text-[9px] text-gray-400">
+              LOGO
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="font-bold text-[11px] truncate">{companyName}</p>
+            <p className="text-gray-500 line-clamp-2">{companyAddress || 'Company address'}</p>
+            <p className="text-gray-500">Tel: —</p>
+          </div>
+        </div>
+        <div className="border border-gray-800 px-2 py-1 font-bold text-[10px]">LOCKED</div>
+      </div>
+
+      <div className="px-3 py-2 text-left border-b border-gray-200">
+        <p className="font-bold text-sm tracking-wide">SALES TAX INVOICE</p>
+        <p>Date: 15-Oct-26</p>
+        <p>Invoice No: 0211</p>
+      </div>
+
+      <div className="grid grid-cols-2 border-b border-gray-800">
+        <div className="border-r border-gray-800 p-2 space-y-0.5">
+          <p className="font-bold">SUPPLIER</p>
+          <p>Name: {companyName}</p>
+          <p>Address: {companyAddress || '—'}</p>
+          <p>Telephone No: —</p>
+          <p>STRN: —</p>
+          <p>NTN: —</p>
+        </div>
+        <div className="p-2 space-y-0.5">
+          <p className="font-bold">BILL TO</p>
+          <p>Name: Sample Customer</p>
+          <p>Address: Customer address</p>
+          <p>Telephone No: —</p>
+          <p>STRN: —</p>
+          <p>NTN: —</p>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-[8px]">
+          <thead>
+            <tr className="bg-gray-50">
+              {['#', 'Description', 'HS Code', 'Qty', 'Price', 'Value', 'Rate %', 'Tax Amount', 'Further Tax', 'Invoice Amount'].map(
+                (h) => (
+                  <th key={h} className="border border-gray-300 px-1 py-1 font-semibold whitespace-nowrap">
+                    {h}
+                  </th>
+                )
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-gray-300 px-1 py-1 text-center">1</td>
+              <td className="border border-gray-300 px-1 py-1">Sample Product</td>
+              <td className="border border-gray-300 px-1 py-1 text-center">—</td>
+              <td className="border border-gray-300 px-1 py-1 text-center">1</td>
+              <td className="border border-gray-300 px-1 py-1 text-right">10,000.00</td>
+              <td className="border border-gray-300 px-1 py-1 text-right">10,000.00</td>
+              <td className="border border-gray-300 px-1 py-1 text-center">18%</td>
+              <td className="border border-gray-300 px-1 py-1 text-right">1,800.00</td>
+              <td className="border border-gray-300 px-1 py-1 text-right">0.00</td>
+              <td className="border border-gray-300 px-1 py-1 text-right">11,800.00</td>
+            </tr>
+            <tr className="font-semibold">
+              <td className="border border-gray-300 px-1 py-1 text-right" colSpan={5}>
+                Total
+              </td>
+              <td className="border border-gray-300 px-1 py-1 text-right">10,000.00</td>
+              <td className="border border-gray-300 px-1 py-1" />
+              <td className="border border-gray-300 px-1 py-1 text-right">1,800.00</td>
+              <td className="border border-gray-300 px-1 py-1 text-right">0.00</td>
+              <td className="border border-gray-300 px-1 py-1 text-right">11,800.00</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div className="grid grid-cols-2 border-t border-gray-800">
+        <div className="border-r border-gray-800 p-2 min-h-[56px]">
+          <p className="font-bold mb-2">Signature</p>
+          {signaturePreview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={signaturePreview} alt="Signature" className="h-8 object-contain" />
+          ) : (
+            <div className="mt-4 border-b border-gray-400 w-2/3" />
+          )}
+        </div>
+        <div className="p-2 min-h-[56px]">
+          <p className="font-bold">COMMENTS</p>
+        </div>
+      </div>
+
+      <div className="px-3 py-3 text-center space-y-1 border-t border-gray-200">
+        <p>FBR Invoice Number XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX</p>
+        <div className="flex items-center justify-center gap-3">
+          <div className="bg-emerald-800 text-white text-[8px] font-bold px-2 py-1.5 rounded leading-tight">
+            FBR
+            <br />
+            DIGITAL INVOICING
+            <br />
+            SYSTEM
+          </div>
+          <div className="w-10 h-10 border border-gray-400 bg-[linear-gradient(45deg,#111_25%,transparent_25%,transparent_50%,#111_50%,#111_75%,transparent_75%,transparent)] bg-[length:4px_4px]" />
+        </div>
+        <p className="text-right text-gray-500">Generated: 15-Oct-2026 16:54</p>
+      </div>
     </div>
   );
 }
