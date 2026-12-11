@@ -507,7 +507,7 @@ export function SalesOrdersPage() {
       const response = await salesOrderService.getOrders({
         page: currentPage,
         limit: pageLimit,
-        sortBy: 'orderDate',
+        sortBy: 'createdAt',
         sortOrder: 'desc',
         orderType: 'Sales Order',
         search: searchTerm,

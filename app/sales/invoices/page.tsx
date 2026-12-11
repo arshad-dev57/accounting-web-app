@@ -77,7 +77,10 @@ export function SalesInvoicesPage({
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
+      });
       if (statusFilter !== 'all') params.append('status', statusFilter);
       if (searchTerm) params.append('search', searchTerm);
       if (customerFilter?.id) params.append('customerId', customerFilter.id);
@@ -142,36 +145,6 @@ export function SalesInvoicesPage({
       setSelectedInvoice(detailed);
     } catch {
       /* keep list row data */
-    }
-  };
-
-  const handlePostInvoice = async (id: string) => {
-    try {
-      setActionLoading(`post-${id}`);
-      const token = localStorage.getItem('auth_token');
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const response = await fetch(`/api/sales/invoices/${id}/post`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({}),
-      });
-
-      const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.success) {
-        throw new Error(result?.message || `Failed to post invoice (${response.status})`);
-      }
-
-      alert('Invoice posted successfully');
-      fetchInvoices();
-    } catch (error) {
-      console.error('Failed to post invoice:', error);
-      alert('Failed to post invoice');
-    } finally {
-      setActionLoading(null);
     }
   };
 
@@ -453,25 +426,6 @@ export function SalesInvoicesPage({
                       >
                         <Eye size={16} />
                       </button>
-                      {invoice.invoiceStatus === 'Draft' && (
-                        <button
-                          onClick={() => handleInvoiceClick(invoice, true)}
-                          className="p-1.5 text-gray-600 hover:text-slate-700 hover:bg-gray-100 rounded transition-colors"
-                          title="Edit Invoice"
-                        >
-                          <Edit3 size={16} />
-                        </button>
-                      )}
-                      {invoice.invoiceStatus === 'Draft' && (
-                        <button
-                          onClick={() => handlePostInvoice(invoice.id)}
-                          disabled={actionLoading === `post-${invoice.id}`}
-                          className="p-1.5 text-gray-600 hover:text-green-600 hover:bg-gray-100 rounded transition-colors disabled:opacity-50"
-                          title="Post Invoice"
-                        >
-                          <RefreshCw size={16} />
-                        </button>
-                      )}
                       {(invoice.invoiceStatus === 'Draft' || invoice.invoiceStatus === 'Posted') && invoice.paidAmount === 0 && (
                         <button
                           onClick={() => handleCancelInvoice(invoice.id)}

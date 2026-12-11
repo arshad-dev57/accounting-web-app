@@ -116,6 +116,8 @@ export const purchaseRequisitionService = {
     search?: string;
     status?: string;
     locationId?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
   } = {}) => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => {

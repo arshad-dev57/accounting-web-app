@@ -113,6 +113,8 @@ export default function GoodsReceivingPage() {
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
         locationId: selectedLocationId || undefined,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
       });
 
       setGrns(response.data || []);
@@ -142,6 +144,8 @@ export default function GoodsReceivingPage() {
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
         locationId: selectedLocationId || undefined,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
       });
 
       setGrns(prev => [...prev, ...(response.data || [])]);

@@ -89,6 +89,8 @@ export function SalesPaymentsPage({
         status: selectedFilter !== 'all' ? selectedFilter : undefined,
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
       });
 
       setPayments(response.data || []);
@@ -118,6 +120,8 @@ export function SalesPaymentsPage({
         status: selectedFilter !== 'all' ? selectedFilter : undefined,
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
       });
 
       setPayments(prev => [...prev, ...(response.data || [])]);

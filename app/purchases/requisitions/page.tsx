@@ -188,6 +188,8 @@ export default function PurchaseRequisitionsPage() {
           search: searchTerm || undefined,
           status: selectedFilter === 'all' ? undefined : selectedFilter,
           locationId: locationIdForApi || undefined,
+          sortBy: 'createdAt',
+          sortOrder: 'desc',
         }),
         purchaseRequisitionService.getStats(locationIdForApi || undefined),
       ]);

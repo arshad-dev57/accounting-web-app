@@ -37,6 +37,8 @@ export interface PurchaseReturnModel {
   canCancel?: boolean;
   canDelete?: boolean;
   canPrint?: boolean;
+  needsStockSync?: boolean;
+  stockApplied?: boolean;
   totalItems: number;
 }
 

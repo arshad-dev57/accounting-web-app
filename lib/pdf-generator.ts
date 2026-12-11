@@ -33,6 +33,14 @@ export interface RecipientInfo {
   address?: string;
   phone?: string;
   email?: string;
+  /** Heading above the party block (defaults to "Bill To:") */
+  label?: string;
+  taxId?: string;
+}
+
+export interface DocumentReference {
+  label: string;
+  value: string;
 }
 
 export interface DocumentMetadata {
@@ -41,6 +49,10 @@ export interface DocumentMetadata {
   dueDate?: string;
   expectedDate?: string;
   documentType: 'Invoice' | 'Purchase Order' | 'Receipt' | 'Quotation' | 'Sales Order' | 'Goods Receiving Note';
+  /** Overrides the large title printed top-right (e.g. "Purchase Invoice") */
+  documentTitle?: string;
+  /** Extra label/value pairs printed under the party block (PO no., GRN no., terms…) */
+  references?: DocumentReference[];
 }
 
 export interface DocumentTotals {
@@ -48,6 +60,11 @@ export interface DocumentTotals {
   totalDiscount: number;
   totalTax: number;
   grandTotal: number;
+  shipping?: number;
+  otherCharges?: number;
+  roundOff?: number;
+  paid?: number;
+  balance?: number;
 }
 
 export interface PDFGeneratorData {
@@ -137,10 +154,11 @@ class PDFGenerator {
       this.yPosition += 5;
     }
 
-    this.doc.setFontSize(24);
+    const title = (data.metadata.documentTitle || data.metadata.documentType).toUpperCase();
+    this.doc.setFontSize(title.length > 12 ? 18 : 24);
     this.doc.setFont('helvetica', 'bold');
     this.doc.setTextColor(ar, ag, ab);
-    this.doc.text(data.metadata.documentType.toUpperCase(), this.pageWidth - this.margin, this.yPosition - 15, { align: 'right' });
+    this.doc.text(title, this.pageWidth - this.margin, this.yPosition - 15, { align: 'right' });
 
     // Document Number and Date
     this.yPosition += 10;
@@ -168,7 +186,7 @@ class PDFGenerator {
   }
 
   private addRecipient(data: PDFGeneratorData): void {
-    const recipientLabel = data.metadata.documentType === 'Purchase Order' ? 'Bill To:' : 'Bill To:';
+    const recipientLabel = data.recipient.label || 'Bill To:';
     
     this.doc.setFontSize(12);
     this.doc.setFont('helvetica', 'bold');
@@ -182,7 +200,12 @@ class PDFGenerator {
     this.doc.text(data.recipient.name, this.margin, this.yPosition);
     this.yPosition += 5;
     if (data.recipient.address) {
-      this.doc.text(data.recipient.address, this.margin, this.yPosition);
+      const addressLines = this.doc.splitTextToSize(data.recipient.address, this.contentWidth * 0.55);
+      this.doc.text(addressLines, this.margin, this.yPosition);
+      this.yPosition += addressLines.length * 5;
+    }
+    if (data.recipient.taxId) {
+      this.doc.text(`Tax / GST No: ${data.recipient.taxId}`, this.margin, this.yPosition);
       this.yPosition += 5;
     }
     if (data.recipient.phone) {
@@ -193,6 +216,41 @@ class PDFGenerator {
       this.doc.text(`Email: ${data.recipient.email}`, this.margin, this.yPosition);
       this.yPosition += 5;
     }
+    this.addReferences(data);
+  }
+
+  private addReferences(data: PDFGeneratorData): void {
+    const refs = (data.metadata.references || []).filter((r) => r.value);
+    if (!refs.length) return;
+
+    this.yPosition += 4;
+    const [ar, ag, ab] = this.accentRgb;
+    const colWidth = this.contentWidth / 2;
+    const rowHeight = 6;
+    const rows = Math.ceil(refs.length / 2);
+    const boxHeight = rows * rowHeight + 4;
+
+    this.doc.setDrawColor(ar, ag, ab);
+    this.doc.setLineWidth(0.3);
+    this.doc.rect(this.margin, this.yPosition, this.contentWidth, boxHeight);
+
+    this.doc.setFontSize(9);
+    refs.forEach((ref, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = this.margin + 3 + col * colWidth;
+      const y = this.yPosition + 6 + row * rowHeight - 1;
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setTextColor(60);
+      const label = `${ref.label}: `;
+      this.doc.text(label, x, y);
+      this.doc.setFont('helvetica', 'normal');
+      this.doc.setTextColor(0);
+      const labelWidth = this.doc.getTextWidth(label);
+      const valueLines = this.doc.splitTextToSize(ref.value, colWidth - labelWidth - 6);
+      this.doc.text(valueLines[0] || '', x + labelWidth, y);
+    });
+    this.yPosition += boxHeight;
   }
 
   private addItemsTable(data: PDFGeneratorData): void {
@@ -245,37 +303,83 @@ class PDFGenerator {
     const summaryX = this.pageWidth - this.margin - 80;
     const summaryY = this.yPosition;
 
+    const totals = data.totals;
+    const extraRows: Array<{ label: string; value: string }> = [];
+    if (Number(totals.shipping) > 0) {
+      extraRows.push({ label: 'Shipping:', value: this.formatCurrency(totals.shipping) });
+    }
+    if (Number(totals.otherCharges) > 0) {
+      extraRows.push({ label: 'Other Charges:', value: this.formatCurrency(totals.otherCharges) });
+    }
+    if (Number(totals.roundOff) !== 0 && totals.roundOff != null) {
+      const r = Number(totals.roundOff);
+      extraRows.push({
+        label: 'Round Off:',
+        value: `${r > 0 ? '+' : '-'}${this.formatCurrency(Math.abs(r))}`,
+      });
+    }
+    const hasPayment = totals.paid != null && totals.balance != null;
+    const boxHeight = 50 + extraRows.length * 8 + (hasPayment ? 18 : 0);
+
+    // keep the box on the page
+    if (summaryY + boxHeight > this.pageHeight - 25) {
+      this.doc.addPage();
+      this.yPosition = this.margin;
+    }
+    const boxY = this.yPosition;
+
     this.doc.setDrawColor(0);
     this.doc.setLineWidth(0.5);
-    this.doc.rect(summaryX, summaryY, 80, 80);
+    this.doc.rect(summaryX, boxY, 80, boxHeight);
 
-    let summaryYPos = summaryY + 10;
+    let summaryYPos = boxY + 10;
     this.doc.setFontSize(10);
     this.doc.setFont('helvetica', 'normal');
+    this.doc.setTextColor(0);
     this.doc.text('Subtotal:', summaryX + 5, summaryYPos);
-    this.doc.text(this.formatCurrency(data.totals.subtotal), summaryX + 75, summaryYPos, { align: 'right' });
+    this.doc.text(this.formatCurrency(totals.subtotal), summaryX + 75, summaryYPos, { align: 'right' });
 
     summaryYPos += 8;
     this.doc.text('Discount:', summaryX + 5, summaryYPos);
     this.doc.setTextColor(200, 0, 0);
-    this.doc.text(`-${this.formatCurrency(data.totals.totalDiscount)}`, summaryX + 75, summaryYPos, { align: 'right' });
+    this.doc.text(`-${this.formatCurrency(totals.totalDiscount)}`, summaryX + 75, summaryYPos, { align: 'right' });
     this.doc.setTextColor(0);
 
     summaryYPos += 8;
     this.doc.text('Tax:', summaryX + 5, summaryYPos);
-    this.doc.text(this.formatCurrency(data.totals.totalTax), summaryX + 75, summaryYPos, { align: 'right' });
+    this.doc.text(this.formatCurrency(totals.totalTax), summaryX + 75, summaryYPos, { align: 'right' });
 
-    summaryYPos += 10;
+    for (const row of extraRows) {
+      summaryYPos += 8;
+      this.doc.text(row.label, summaryX + 5, summaryYPos);
+      this.doc.text(row.value, summaryX + 75, summaryYPos, { align: 'right' });
+    }
+
+    summaryYPos += 6;
     this.doc.setDrawColor(0);
     this.doc.line(summaryX + 5, summaryYPos, summaryX + 75, summaryYPos);
 
-    summaryYPos += 10;
+    summaryYPos += 9;
     this.doc.setFontSize(12);
     this.doc.setFont('helvetica', 'bold');
     this.doc.text('Grand Total:', summaryX + 5, summaryYPos);
-    this.doc.text(this.formatCurrency(data.totals.grandTotal), summaryX + 75, summaryYPos, { align: 'right' });
+    this.doc.text(this.formatCurrency(totals.grandTotal), summaryX + 75, summaryYPos, { align: 'right' });
 
-    this.yPosition = summaryY + 90;
+    if (hasPayment) {
+      this.doc.setFontSize(10);
+      this.doc.setFont('helvetica', 'normal');
+      summaryYPos += 9;
+      this.doc.text('Paid:', summaryX + 5, summaryYPos);
+      this.doc.setTextColor(0, 120, 0);
+      this.doc.text(this.formatCurrency(totals.paid), summaryX + 75, summaryYPos, { align: 'right' });
+      this.doc.setTextColor(0);
+      summaryYPos += 8;
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.text('Balance Due:', summaryX + 5, summaryYPos);
+      this.doc.text(this.formatCurrency(totals.balance), summaryX + 75, summaryYPos, { align: 'right' });
+    }
+
+    this.yPosition = boxY + boxHeight + 10;
   }
 
   private addNotesAndTerms(data: PDFGeneratorData): void {
@@ -466,48 +570,106 @@ function formatPartyAddress(value: any): string {
     .join(', ');
 }
 
+function formatPdfDate(value: any): string {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
 export const createInvoicePDFData = (
   invoiceData: any,
   companyInfo: CompanyInfo
-): PDFGeneratorData => ({
-  company: companyInfo,
-  recipient: {
-    name: invoiceData.customerName || invoiceData.supplierName || invoiceData.customer?.name || invoiceData.supplier?.name || '—',
-    address: formatPartyAddress(
-      invoiceData.customerAddress ||
-        invoiceData.supplierAddress ||
-        invoiceData.billingAddress ||
-        invoiceData.customer?.address ||
-        invoiceData.supplier?.address
-    ),
-    phone: invoiceData.customerPhone || invoiceData.supplierPhone || invoiceData.customer?.phone || invoiceData.supplier?.phone,
-    email: invoiceData.customerEmail || invoiceData.supplierEmail || invoiceData.customer?.email || invoiceData.supplier?.email,
-  },
-  metadata: {
-    documentNumber: invoiceData.invoiceNumber,
-    documentDate: invoiceData.invoiceDate,
-    dueDate: invoiceData.dueDate,
-    documentType: 'Invoice',
-  },
-  items: (invoiceData.items || []).map((item: any) => ({
-    name: item.productName || item.product?.name || 'Item',
-    sku: item.sku || item.product?.sku,
-    quantity: item.quantity,
-    unitPrice: item.unitPrice,
-    discount: item.discount,
-    taxRate: item.taxRate,
-    lineTotal: item.lineTotal,
-  })),
-  totals: {
+): PDFGeneratorData => {
+  const isPurchase =
+    !invoiceData.customerName &&
+    !invoiceData.customerId &&
+    Boolean(invoiceData.supplierName || invoiceData.supplierId);
+
+  const supplierAddress = formatPartyAddress(
+    invoiceData.supplierAddress || invoiceData.supplier?.address
+  );
+
+  const purchaseReferences: DocumentReference[] = isPurchase
+    ? [
+        { label: 'Supplier Inv. No', value: invoiceData.supplierInvoiceNo },
+        { label: 'Supplier Inv. Date', value: formatPdfDate(invoiceData.supplierInvoiceDate) },
+        { label: 'PO No', value: invoiceData.purchaseOrderNumber },
+        { label: 'GRN No', value: invoiceData.grnNumber },
+        { label: 'Reference', value: invoiceData.referenceNo },
+        { label: 'Payment Terms', value: invoiceData.paymentTerms },
+        { label: 'Shipping', value: invoiceData.shippingMethod },
+        { label: 'Delivery Terms', value: invoiceData.deliveryTerms },
+        { label: 'Deliver To', value: invoiceData.deliveryAddress },
+        { label: 'Status', value: invoiceData.invoiceStatus },
+      ].filter((r): r is DocumentReference => Boolean(r.value))
+    : [];
+
+  const baseTotals: DocumentTotals = {
     subtotal: invoiceData.subtotal || 0,
     totalDiscount: invoiceData.totalDiscount ?? invoiceData.discountTotal ?? 0,
     totalTax: invoiceData.totalTax ?? invoiceData.taxTotal ?? 0,
     grandTotal: invoiceData.grandTotal || 0,
-  },
-  notes: invoiceData.notes,
-  termsConditions: invoiceData.termsConditions,
-  currency: 'PKR',
-});
+  };
+
+  return {
+    company: companyInfo,
+    recipient: isPurchase
+      ? {
+          label: 'Supplier:',
+          name: invoiceData.supplierName || invoiceData.supplier?.name || '—',
+          address: supplierAddress,
+          taxId:
+            invoiceData.supplierTaxNumber ||
+            invoiceData.supplier?.gstNumber ||
+            invoiceData.supplier?.taxId ||
+            undefined,
+          phone: invoiceData.supplierPhone || invoiceData.supplier?.phone,
+          email: invoiceData.supplierEmail || invoiceData.supplier?.email,
+        }
+      : {
+          name: invoiceData.customerName || invoiceData.supplierName || invoiceData.customer?.name || invoiceData.supplier?.name || '—',
+          address: formatPartyAddress(
+            invoiceData.customerAddress ||
+              invoiceData.supplierAddress ||
+              invoiceData.billingAddress ||
+              invoiceData.customer?.address ||
+              invoiceData.supplier?.address
+          ),
+          phone: invoiceData.customerPhone || invoiceData.supplierPhone || invoiceData.customer?.phone || invoiceData.supplier?.phone,
+          email: invoiceData.customerEmail || invoiceData.supplierEmail || invoiceData.customer?.email || invoiceData.supplier?.email,
+        },
+    metadata: {
+      documentNumber: invoiceData.invoiceNumber,
+      documentDate: invoiceData.invoiceDate,
+      dueDate: invoiceData.dueDate,
+      documentType: 'Invoice',
+      ...(isPurchase ? { documentTitle: 'Purchase Invoice', references: purchaseReferences } : {}),
+    },
+    items: (invoiceData.items || []).map((item: any) => ({
+      name: item.productName || item.product?.name || 'Item',
+      sku: item.sku || item.product?.sku,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      discount: item.discount,
+      taxRate: item.taxRate,
+      lineTotal: item.lineTotal,
+    })),
+    totals: isPurchase
+      ? {
+          ...baseTotals,
+          shipping: Number(invoiceData.shippingCharges) || 0,
+          otherCharges: Number(invoiceData.otherCharges) || 0,
+          roundOff: Number(invoiceData.roundOff) || 0,
+          paid: Number(invoiceData.paidAmount) || 0,
+          balance: Number(invoiceData.outstanding) || 0,
+        }
+      : baseTotals,
+    notes: invoiceData.notes,
+    termsConditions: invoiceData.termsConditions,
+    currency: 'PKR',
+  };
+};
 
 export const createQuotationPDFData = (
   quotationData: any,

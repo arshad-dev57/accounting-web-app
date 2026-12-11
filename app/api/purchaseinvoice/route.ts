@@ -10,6 +10,42 @@ export interface PurchaseInvoiceModel {
   supplierEmail?: string;
   supplierPhone?: string;
   supplierInvoiceNo?: string;
+  supplierInvoiceDate?: string | null;
+  /** Source = from GRN / PO, Manual = supplier + items entered directly */
+  invoiceType?: 'Source' | 'Manual' | string;
+  supplierAddress?: string | null;
+  supplierTaxNumber?: string | null;
+  referenceNo?: string | null;
+  billingAddress?: string | null;
+  deliveryAddress?: string | null;
+  shippingMethod?: string | null;
+  deliveryTerms?: string | null;
+  shippingCharges?: number;
+  otherCharges?: number;
+  roundOff?: number;
+  termsConditions?: string | null;
+  internalNotes?: string | null;
+  locationId?: string | null;
+  location?: { id: string; name: string; code?: string | null } | null;
+  isInstallmentPurchase?: boolean;
+  downPaymentAmount?: number;
+  installmentCount?: number | null;
+  installmentFrequency?: string | null;
+  installmentAmount?: number | null;
+  installmentSchedules?: any[];
+  supplier?: {
+    id: string;
+    name: string;
+    companyName?: string | null;
+    contactPerson?: string | null;
+    address?: string | null;
+    city?: string | null;
+    country?: string | null;
+    gstNumber?: string | null;
+    taxId?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  } | null;
   purchaseOrderId?: string;
   purchaseOrderNumber?: string;
   goodsReceivingId?: string;
@@ -100,6 +136,8 @@ export interface PurchaseInvoiceLineDraft {
   productId: string;
   productName: string;
   sku: string;
+  /** Stock unit label (manual invoices) */
+  unit?: string;
   purchaseOrderItemId?: string | null;
   totalReceivedOnPoLine?: number;
   totalReturnedOnPoLine?: number;
@@ -290,7 +328,27 @@ export interface PurchaseInvoiceListResponse {
   };
 }
 
-export interface CreateInvoiceRequest {
+/** Professional header details + extra charges, accepted by every create route. */
+export interface InvoiceExtraFields {
+  supplierInvoiceDate?: string;
+  supplierAddress?: string;
+  supplierTaxNumber?: string;
+  referenceNo?: string;
+  billingAddress?: string;
+  deliveryAddress?: string;
+  shippingMethod?: string;
+  deliveryTerms?: string;
+  shippingCharges?: number;
+  otherCharges?: number;
+  roundOff?: number;
+  termsConditions?: string;
+  internalNotes?: string;
+  locationId?: string;
+  /** Save as an editable Draft instead of posting immediately */
+  saveAsDraft?: boolean;
+}
+
+export interface CreateInvoiceRequest extends InvoiceExtraFields {
   goodsReceivingId?: string;
   purchaseOrderId?: string;
   goodsReceivingIds?: string[];
@@ -304,6 +362,36 @@ export interface CreateInvoiceRequest {
   currencyId?: string;
   exchangeRate?: number;
   exchangeRateDate?: string;
+  isInstallmentPurchase?: boolean;
+  downPaymentAmount?: number;
+  installmentCount?: number;
+  installmentFrequency?: string;
+}
+
+export interface CreateManualInvoiceRequest extends InvoiceExtraFields {
+  supplierId: string;
+  items: Array<{
+    productId: string;
+    productName?: string;
+    sku?: string;
+    quantity: number;
+    unitPrice: number;
+    discount?: number;
+    taxRate?: number;
+    notes?: string;
+  }>;
+  supplierInvoiceNo?: string;
+  invoiceDate: string;
+  dueDate: string;
+  paymentTerms?: string;
+  notes?: string;
+  currencyId?: string;
+  exchangeRate?: number;
+  exchangeRateDate?: string;
+  isInstallmentPurchase?: boolean;
+  downPaymentAmount?: number;
+  installmentCount?: number;
+  installmentFrequency?: string;
 }
 
 
@@ -368,6 +456,35 @@ export const purchaseInvoiceService = {
     }
   },
 
+  /** Paginated GRN / PO lookup used by the source picker modal. */
+  searchAvailableSourcePage: async (
+    sourceType: 'grn' | 'po',
+    params: { search?: string; page?: number; limit?: number }
+  ): Promise<{
+    data: (GRNSource | POSource)[];
+    pagination: { page: number; limit: number; total: number; pages: number };
+  }> => {
+    const page = params.page || 1;
+    const limit = params.limit || 8;
+    const base = sourceType === 'grn' ? 'available-grns' : 'available-pos';
+    const query = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (params.search?.trim()) query.set('search', params.search.trim());
+    try {
+      const response = await apiClient.get(`/api/purchase/invoices/${base}?${query.toString()}`);
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to load documents');
+      }
+      const body = response.data || {};
+      return {
+        data: body.data || [],
+        pagination: body.pagination || { page, limit, total: (body.data || []).length, pages: 1 },
+      };
+    } catch (error: any) {
+      console.error('Search source page error:', error);
+      return { data: [], pagination: { page, limit, total: 0, pages: 1 } };
+    }
+  },
+
   searchAvailableSource: async (sourceType: 'grn' | 'po', query: string, limit: number = 10): Promise<(GRNSource | POSource)[]> => {
     try {
       const endpoint = sourceType === 'grn'
@@ -415,6 +532,19 @@ export const purchaseInvoiceService = {
     } catch (error: any) {
       console.error('Create invoice error:', error);
       throw new Error(error.message || 'Failed to create purchase invoice');
+    }
+  },
+
+  createManualInvoice: async (data: CreateManualInvoiceRequest): Promise<PurchaseInvoiceModel> => {
+    try {
+      const response = await apiClient.post('/api/purchase/invoices/manual', data);
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to create manual purchase invoice');
+      }
+      return response.data?.data;
+    } catch (error: any) {
+      console.error('Create manual invoice error:', error);
+      throw new Error(error.message || 'Failed to create manual purchase invoice');
     }
   },
 

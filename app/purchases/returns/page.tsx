@@ -505,7 +505,7 @@ export default function PurchaseReturnsPage() {
     try {
       await purchaseReturnService.processReturn(id);
       if (reconcileStock) {
-        alert('Return inventory updated successfully');
+        alert('Return inventory is synced');
       }
       setViewingReturn(null);
       fetchReturns(true);
@@ -816,7 +816,7 @@ export default function PurchaseReturnsPage() {
                                 <CheckCircle className="w-3.5 h-3.5 md:w-4 md:h-4" />
                               </button>
                             )}
-                            {returnItem.status === 'Processed' && (
+                            {returnItem.status === 'Processed' && returnItem.needsStockSync && (
                               <button
                                 onClick={() => handleProcessReturn(returnItem.id, true)}
                                 className="p-1 md:p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all"
@@ -1086,7 +1086,7 @@ function ReturnDetailModal({
             </div>
           )}
 
-          {returnItem.status === 'Processed' && (
+          {returnItem.status === 'Processed' && returnItem.needsStockSync && (
             <div className="border-t border-gray-100 pt-4 mt-4">
               <button
                 onClick={() => onProcess(returnItem.id, true)}

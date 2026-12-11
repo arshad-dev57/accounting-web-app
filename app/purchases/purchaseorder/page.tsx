@@ -206,6 +206,8 @@ export default function PurchaseOrdersPage() {
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
         locationId: selectedLocationId || undefined,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
       });
 
       setOrders(response.data || []);
@@ -240,6 +242,8 @@ export default function PurchaseOrdersPage() {
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
         locationId: selectedLocationId || undefined,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
       });
 
       setOrders(prev => [...prev, ...(response.data || [])]);
