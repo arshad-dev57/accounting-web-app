@@ -8,10 +8,14 @@ import {
   suggestFromUserProfile,
   type PdfReportSettings,
 } from './pdf-report-settings';
+import { resolveLogoFit } from './pdf-logo';
 
 export type PdfBranding = PdfReportSettings & {
   logoDataUrl?: string;
   signatureDataUrl?: string;
+  /** Fitted logo draw size (mm) — aspect ratio preserved */
+  logoDrawW?: number;
+  logoDrawH?: number;
 };
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -86,10 +90,20 @@ export async function loadPdfBranding(): Promise<PdfBranding> {
       : Promise.resolve(undefined),
   ]);
 
+  let logoDrawW: number | undefined;
+  let logoDrawH: number | undefined;
+  if (logoDataUrl) {
+    const fit = await resolveLogoFit(logoDataUrl, 28, 22);
+    logoDrawW = fit.w;
+    logoDrawH = fit.h;
+  }
+
   return {
     ...settings,
     logoDataUrl,
     signatureDataUrl,
+    logoDrawW,
+    logoDrawH,
   };
 }
 
@@ -126,17 +140,21 @@ export function drawBrandedHeader(
 
   const drawLogo = (x: number, yPos: number, align: 'left' | 'center' | 'right' = 'left') => {
     if (!branding.showLogo || !branding.logoDataUrl) return 0;
-    try {
-      const w = 18;
-      const h = 18;
-      let drawX = x;
-      if (align === 'center') drawX = x - w / 2;
-      if (align === 'right') drawX = x - w;
-      doc.addImage(branding.logoDataUrl, 'PNG', drawX, yPos, w, h);
-      return h;
-    } catch {
-      return 0;
+    const w = branding.logoDrawW || 18;
+    const h = branding.logoDrawH || 18;
+    let drawX = x;
+    if (align === 'center') drawX = x - w / 2;
+    if (align === 'right') drawX = x - w;
+    const formats: Array<'PNG' | 'JPEG' | 'WEBP'> = ['PNG', 'JPEG', 'WEBP'];
+    for (const fmt of formats) {
+      try {
+        doc.addImage(branding.logoDataUrl, fmt, drawX, yPos, w, h);
+        return h;
+      } catch {
+        /* try next format */
+      }
     }
+    return 0;
   };
 
   const companyLines: string[] = [];
@@ -202,14 +220,16 @@ export function drawBrandedHeader(
   } else if (branding.logoPosition === 'right') {
     const titleH = drawTitleBlock(contentLeft, y + 5, 'left');
     const logoH = drawLogo(contentRight, y, 'right');
-    const companyX = branding.showLogo && branding.logoDataUrl ? contentRight - 22 : contentRight;
+    const logoGap = (branding.logoDrawW || 18) + 4;
+    const companyX =
+      branding.showLogo && branding.logoDataUrl ? contentRight - logoGap : contentRight;
     const companyH = drawCompanyBlock(companyX, y + 5, 'right');
     headerBottom = y + Math.max(titleH, logoH, companyH) + 8;
   } else {
     // left (classic default)
     let leftX = contentLeft;
     const logoH = drawLogo(leftX, y, 'left');
-    if (logoH) leftX += 22;
+    if (logoH) leftX += (branding.logoDrawW || 18) + 4;
     const companyH = drawCompanyBlock(leftX, y + 5, 'left');
     const titleH = drawTitleBlock(contentRight, y + 5, 'right');
     headerBottom = y + Math.max(logoH, companyH, titleH) + 8;

@@ -16,6 +16,7 @@ import {
   loadPdfReportSettingsLocal,
   type PdfReportSettings,
 } from './pdf-report-settings';
+import { drawFittedLogo } from './pdf-logo';
 
 export type SalesTaxInvoiceParty = {
   name: string;
@@ -171,25 +172,25 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   const fbrEnabled = input.fbrEnabled === true;
   const fbrLogoData = fbrEnabled ? await loadImageDataUrl(FBR_LOGO_PATH) : null;
 
-  // ── Header: logo + company (left) ──
+  // ── Header: logo + company (left) — logo keeps natural aspect ratio ──
   const headerTop = y;
+  const logoMaxW = 32;
+  const logoMaxH = 22;
+  let logoSlotW = logoMaxW;
   if (logoData) {
-    try {
-      doc.addImage(logoData, 'PNG', margin, y, 28, 18);
-    } catch {
-      // ignore bad logo
-    }
+    const drawn = await drawFittedLogo(doc, logoData, margin, y, logoMaxW, logoMaxH, 'left');
+    logoSlotW = drawn.w > 0 ? Math.max(drawn.w, 20) : logoMaxW;
   } else {
     doc.setDrawColor(180);
     doc.setLineWidth(0.3);
-    doc.rect(margin, y, 28, 18);
+    doc.rect(margin, y, logoMaxW, logoMaxH);
     doc.setFontSize(7);
     doc.setTextColor(150);
-    doc.text('LOGO', margin + 14, y + 10, { align: 'center' });
+    doc.text('LOGO', margin + logoMaxW / 2, y + logoMaxH / 2 + 1, { align: 'center' });
     doc.setTextColor(0);
   }
 
-  const companyX = margin + 32;
+  const companyX = margin + logoSlotW + 4;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.text(input.supplier.name || 'Company', companyX, y + 6);

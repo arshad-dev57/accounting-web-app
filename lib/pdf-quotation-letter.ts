@@ -9,6 +9,7 @@ import {
   loadQuotationSettingsLocal,
   type QuotationSettings,
 } from './quotation-settings';
+import { drawFittedLogo } from './pdf-logo';
 
 function money(n: number) {
   const v = Number.isFinite(n) ? n : 0;
@@ -117,20 +118,25 @@ export async function generateQuotationLetterPDFBlob(
   // ══════════════════════════════════════════════════════════
   const logoSrc = settings.logo || '';
   const logoData = logoSrc ? await loadImageDataUrl(logoSrc) : null;
-  const logoSize = 28;
+  const logoMaxW = 32;
+  const logoMaxH = 30;
+  let logoDrawnH = 0;
+  let logoSlotW = 0;
   if (logoData) {
-    try {
-      doc.addImage(logoData, 'PNG', marginX, y, logoSize, logoSize);
-    } catch {
-      try {
-        doc.addImage(logoData, 'JPEG', marginX, y, logoSize, logoSize);
-      } catch {
-        /* ignore */
-      }
-    }
+    const drawn = await drawFittedLogo(
+      doc,
+      logoData,
+      marginX,
+      y,
+      logoMaxW,
+      logoMaxH,
+      'left'
+    );
+    logoDrawnH = drawn.h;
+    logoSlotW = drawn.w > 0 ? Math.max(drawn.w, 1) : 0;
   }
 
-  const headerLeft = marginX + (logoData ? logoSize + 5 : 0);
+  const headerLeft = marginX + (logoSlotW > 0 ? logoSlotW + 5 : 0);
   const headerWidth = pageW - marginX - headerLeft;
   const companyName = pick(settings.companyName, quotation.companyName, 'Company Name');
 
@@ -172,7 +178,7 @@ export async function generateQuotationLetterPDFBlob(
     }
   }
 
-  y = Math.max(y + (logoData ? logoSize + 6 : 0), hy + 7);
+  y = Math.max(y + (logoDrawnH > 0 ? Math.max(logoDrawnH, logoMaxH) + 6 : 0), hy + 7);
 
   // Shared value column for meta + terms + bank (longest label = "Warrantee" / "A/C Title")
   doc.setFont('helvetica', 'bold');

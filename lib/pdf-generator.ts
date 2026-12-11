@@ -117,15 +117,26 @@ class PDFGenerator {
 
   private addHeader(data: PDFGeneratorData): void {
     const [ar, ag, ab] = this.accentRgb;
-    const logoSrc = data.company.logo;
+    const logoSrc = data.branding?.logoDataUrl || data.company.logo;
+    const logoW = data.branding?.logoDrawW || 28;
+    const logoH = data.branding?.logoDrawH || 22;
 
-    // Company Logo
+    // Company Logo — fitted size from branding (aspect ratio preserved)
     if (logoSrc) {
-      try {
-        this.doc.addImage(logoSrc, 'PNG', this.margin, this.yPosition, 28, 28);
-        this.yPosition += 32;
-      } catch (error) {
-        console.error('Failed to add company logo:', error);
+      const formats: Array<'PNG' | 'JPEG' | 'WEBP'> = ['PNG', 'JPEG', 'WEBP'];
+      let placed = false;
+      for (const fmt of formats) {
+        try {
+          this.doc.addImage(logoSrc, fmt, this.margin, this.yPosition, logoW, logoH);
+          this.yPosition += logoH + 4;
+          placed = true;
+          break;
+        } catch {
+          /* try next */
+        }
+      }
+      if (!placed) {
+        console.error('Failed to add company logo');
       }
     }
 
