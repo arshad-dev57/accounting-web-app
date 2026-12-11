@@ -30,8 +30,10 @@ import { useCurrency } from '@/lib/currency-context';
 import ProductPickerModal, {
   type PickerProduct,
 } from '@/components/warehouse/ProductPickerModal';
+import DirectStockingPanel from '@/components/warehouse/DirectStockingPanel';
 
 type Direction = 'in' | 'out';
+type PageMode = Direction | 'direct';
 
 type LineItem = {
   key: string;
@@ -152,7 +154,8 @@ export default function StockMovementPage() {
   const { locations, locationIdForApi } = useLocation();
   const { formatAmount, code } = useCurrency();
 
-  const [direction, setDirection] = useState<Direction>('in');
+  const [mode, setMode] = useState<PageMode>('in');
+  const direction: Direction = mode === 'out' ? 'out' : 'in';
   const [warehouseId, setWarehouseId] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [reference, setReference] = useState(() => nextReference('in'));
@@ -181,11 +184,12 @@ export default function StockMovementPage() {
   }, [locationIdForApi]);
 
   useEffect(() => {
+    if (mode === 'direct') return;
     setReference(nextReference(direction));
     setPurpose(direction === 'in' ? 'opening_stock' : 'damage_expiry');
     setLines([]);
     setError('');
-  }, [direction]);
+  }, [mode, direction]);
 
   useEffect(() => {
     void (async () => {
@@ -444,27 +448,44 @@ export default function StockMovementPage() {
         </button>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => setDirection('in')}
+          onClick={() => setMode('in')}
           className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold ${
-            direction === 'in' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
+            mode === 'in' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
           }`}
         >
           ↓ Stock In
         </button>
         <button
           type="button"
-          onClick={() => setDirection('out')}
+          onClick={() => setMode('out')}
           className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold ${
-            direction === 'out' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
+            mode === 'out' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
           }`}
         >
           ↑ Stock Out
         </button>
+        <button
+          type="button"
+          onClick={() => setMode('direct')}
+          className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold ${
+            mode === 'direct' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
+          }`}
+        >
+          <Package className="w-4 h-4" />
+          Direct Stocking
+        </button>
       </div>
 
+      {mode === 'direct' ? (
+        <DirectStockingPanel
+          locations={locations.map((l) => ({ id: l.id, name: l.name }))}
+          preferredLocationId={warehouseId || locationIdForApi || undefined}
+          onAdjusted={() => void fetchHistory()}
+        />
+      ) : (
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
           <div>
@@ -727,6 +748,7 @@ export default function StockMovementPage() {
           </div>
         </div>
       </div>
+      )}
 
       <div id="recent-stock-entries" className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
