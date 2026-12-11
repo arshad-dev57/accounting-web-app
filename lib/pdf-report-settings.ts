@@ -175,3 +175,60 @@ export function clearPdfReportSettingsLocal(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(PDF_REPORT_SETTINGS_KEY);
 }
+
+let pdfReportSettingsInflight: Promise<PdfReportSettings> | null = null;
+let pdfReportSettingsFetchedAt = 0;
+const PDF_REPORT_SETTINGS_TTL_MS = 30_000;
+
+/**
+ * Sync PDF report settings from server so a new browser/laptop
+ * gets the latest logo/layout without visiting Settings first.
+ */
+export async function ensurePdfReportSettings(opts?: {
+  force?: boolean;
+}): Promise<PdfReportSettings> {
+  if (typeof window === 'undefined') {
+    return { ...DEFAULT_PDF_REPORT_SETTINGS };
+  }
+
+  const now = Date.now();
+  const local = loadPdfReportSettingsLocal();
+  if (
+    !opts?.force &&
+    local &&
+    pdfReportSettingsFetchedAt > 0 &&
+    now - pdfReportSettingsFetchedAt < PDF_REPORT_SETTINGS_TTL_MS
+  ) {
+    return local;
+  }
+
+  if (pdfReportSettingsInflight) return pdfReportSettingsInflight;
+
+  pdfReportSettingsInflight = (async () => {
+    try {
+      const response = await fetch('/api/pdf-report-settings', {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      const result = await response.json().catch(() => null);
+      if (result?.success && result.data) {
+        const normalized = normalizePdfReportSettings(result.data);
+        savePdfReportSettingsLocal(normalized);
+        pdfReportSettingsFetchedAt = Date.now();
+        return normalized;
+      }
+    } catch (e) {
+      console.warn('PDF report settings API sync failed; using local cache', e);
+    } finally {
+      pdfReportSettingsInflight = null;
+    }
+    return (
+      local || {
+        ...DEFAULT_PDF_REPORT_SETTINGS,
+        ...suggestFromUserProfile(),
+      }
+    );
+  })();
+
+  return pdfReportSettingsInflight;
+}

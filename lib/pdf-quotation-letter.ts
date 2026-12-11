@@ -6,7 +6,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   DEFAULT_QUOTATION_SETTINGS,
-  loadQuotationSettingsLocal,
+  ensureQuotationSettings,
   type QuotationSettings,
 } from './quotation-settings';
 import { drawFittedLogo } from './pdf-logo';
@@ -47,11 +47,14 @@ async function loadImageDataUrl(src: string): Promise<string | null> {
   }
 }
 
-function resolveSettings(override?: Partial<QuotationSettings> | null): QuotationSettings {
-  const local = loadQuotationSettingsLocal();
+async function resolveSettings(
+  override?: Partial<QuotationSettings> | null
+): Promise<QuotationSettings> {
+  // Fresh from API so other browsers get the saved design/logo
+  const synced = await ensureQuotationSettings();
   return {
     ...DEFAULT_QUOTATION_SETTINGS,
-    ...(local || {}),
+    ...synced,
     ...(override || {}),
   };
 }
@@ -99,7 +102,7 @@ export async function generateQuotationLetterPDFBlob(
   quotation: any,
   settingsOverride?: Partial<QuotationSettings> | null
 ): Promise<Blob> {
-  const settings = resolveSettings(settingsOverride);
+  const settings = await resolveSettings(settingsOverride);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();

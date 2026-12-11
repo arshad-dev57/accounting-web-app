@@ -104,7 +104,7 @@ export class PDFService {
   static async downloadSalesOrderPDF(orderData: any, companyInfo?: any, filename?: string): Promise<void> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
     const number = orderData.orderNumber || 'order';
-    if (this.getSelectedInvoiceLayout() === 'sales_tax') {
+    if ((await this.getSelectedInvoiceLayout()) === 'sales_tax') {
       const { downloadSalesTaxOrderPDF } = require('./pdf-sales-tax-invoice');
       await downloadSalesTaxOrderPDF(
         orderData,
@@ -120,7 +120,7 @@ export class PDFService {
 
   static async generateSalesOrderPDFBlob(orderData: any, companyInfo?: any): Promise<Blob> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    if (this.getSelectedInvoiceLayout() === 'sales_tax') {
+    if ((await this.getSelectedInvoiceLayout()) === 'sales_tax') {
       const { generateSalesTaxOrderPDFBlob } = require('./pdf-sales-tax-invoice');
       return generateSalesTaxOrderPDFBlob(orderData, finalCompanyInfo);
     }
@@ -132,7 +132,7 @@ export class PDFService {
   static async downloadDeliveryPDF(deliveryData: any, companyInfo?: any, filename?: string): Promise<void> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
     const number = deliveryData.deliveryNumber || 'delivery';
-    if (this.getSelectedInvoiceLayout() === 'sales_tax') {
+    if ((await this.getSelectedInvoiceLayout()) === 'sales_tax') {
       const { downloadSalesTaxDeliveryPDF } = require('./pdf-sales-tax-invoice');
       await downloadSalesTaxDeliveryPDF(
         deliveryData,
@@ -163,7 +163,7 @@ export class PDFService {
 
   static async generateDeliveryPDFBlob(deliveryData: any, companyInfo?: any): Promise<Blob> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    if (this.getSelectedInvoiceLayout() === 'sales_tax') {
+    if ((await this.getSelectedInvoiceLayout()) === 'sales_tax') {
       const { generateSalesTaxDeliveryPDFBlob } = require('./pdf-sales-tax-invoice');
       return generateSalesTaxDeliveryPDFBlob(deliveryData, finalCompanyInfo);
     }
@@ -240,7 +240,7 @@ export class PDFService {
     const isSales = Boolean(invoiceData.customerName || invoiceData.customerId);
 
     // Sales Tax Invoice format (selected in Settings → PDF Reports)
-    if (isSales && this.getSelectedInvoiceLayout() === 'sales_tax') {
+    if (isSales && (await this.getSelectedInvoiceLayout()) === 'sales_tax') {
       const { downloadSalesTaxInvoicePDF } = require('./pdf-sales-tax-invoice');
       await downloadSalesTaxInvoicePDF(
         invoiceData,
@@ -295,7 +295,7 @@ export class PDFService {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
     const isSales = Boolean(invoiceData.customerName || invoiceData.customerId);
 
-    if (isSales && this.getSelectedInvoiceLayout() === 'sales_tax') {
+    if (isSales && (await this.getSelectedInvoiceLayout()) === 'sales_tax') {
       const { generateSalesTaxInvoicePDFBlob } = require('./pdf-sales-tax-invoice');
       return generateSalesTaxInvoicePDFBlob(invoiceData, finalCompanyInfo);
     }
@@ -312,11 +312,16 @@ export class PDFService {
   }
 
   /** Layout chosen in Settings → PDF Reports (classic / modern / minimal / sales_tax). */
-  private static getSelectedInvoiceLayout(): string {
+  private static async getSelectedInvoiceLayout(): Promise<string> {
     try {
-      const { loadPdfReportSettingsLocal } = require('./pdf-report-settings');
-      const local = loadPdfReportSettingsLocal();
-      return String(local?.layout || 'classic');
+      const { ensurePdfReportSettings, loadPdfReportSettingsLocal } = require('./pdf-report-settings');
+      try {
+        const synced = await ensurePdfReportSettings();
+        return String(synced?.layout || 'classic');
+      } catch {
+        const local = loadPdfReportSettingsLocal();
+        return String(local?.layout || 'classic');
+      }
     } catch {
       return 'classic';
     }

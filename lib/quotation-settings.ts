@@ -136,3 +136,56 @@ export function saveQuotationSettingsLocal(settings: QuotationSettings): void {
     JSON.stringify({ ...settings, updatedAt: new Date().toISOString() })
   );
 }
+
+let quotationSettingsInflight: Promise<QuotationSettings> | null = null;
+let quotationSettingsFetchedAt = 0;
+const QUOTATION_SETTINGS_TTL_MS = 30_000;
+
+/**
+ * Always prefer server settings for print (other browser/laptop sync).
+ * Caches into localStorage; revalidates at most every 30s per tab.
+ */
+export async function ensureQuotationSettings(opts?: {
+  force?: boolean;
+}): Promise<QuotationSettings> {
+  if (typeof window === 'undefined') {
+    return { ...DEFAULT_QUOTATION_SETTINGS };
+  }
+
+  const now = Date.now();
+  const local = loadQuotationSettingsLocal();
+  if (
+    !opts?.force &&
+    local &&
+    quotationSettingsFetchedAt > 0 &&
+    now - quotationSettingsFetchedAt < QUOTATION_SETTINGS_TTL_MS
+  ) {
+    return local;
+  }
+
+  if (quotationSettingsInflight) return quotationSettingsInflight;
+
+  quotationSettingsInflight = (async () => {
+    try {
+      const response = await fetch('/api/quotation-settings', {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+      });
+      const result = await response.json().catch(() => null);
+      if (result?.success && result.data) {
+        const normalized = normalizeQuotationSettings(result.data);
+        saveQuotationSettingsLocal(normalized);
+        quotationSettingsFetchedAt = Date.now();
+        return normalized;
+      }
+    } catch (e) {
+      console.warn('Quotation settings API sync failed; using local cache', e);
+    } finally {
+      quotationSettingsInflight = null;
+    }
+    return local || { ...DEFAULT_QUOTATION_SETTINGS };
+  })();
+
+  return quotationSettingsInflight;
+}

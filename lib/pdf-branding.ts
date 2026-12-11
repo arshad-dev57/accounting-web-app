@@ -4,7 +4,7 @@
 import type jsPDF from 'jspdf';
 import {
   DEFAULT_PDF_REPORT_SETTINGS,
-  loadPdfReportSettingsLocal,
+  ensurePdfReportSettings,
   suggestFromUserProfile,
   type PdfReportSettings,
 } from './pdf-report-settings';
@@ -62,23 +62,24 @@ async function fetchImageAsDataUrl(path: string): Promise<string | undefined> {
 }
 
 export async function loadPdfBranding(): Promise<PdfBranding> {
-  const local = loadPdfReportSettingsLocal();
+  // Sync from server first so a new laptop/browser gets latest logo/layout
+  const synced = await ensurePdfReportSettings();
   const suggested = suggestFromUserProfile();
 
   const settings: PdfReportSettings = {
     ...DEFAULT_PDF_REPORT_SETTINGS,
     ...suggested,
-    ...(local || {}),
+    ...synced,
     companyName:
-      local?.companyName ||
+      synced.companyName ||
       suggested.companyName ||
       DEFAULT_PDF_REPORT_SETTINGS.companyName,
     companyAddress:
-      local?.companyAddress ||
+      synced.companyAddress ||
       suggested.companyAddress ||
       DEFAULT_PDF_REPORT_SETTINGS.companyAddress,
-    logo: local?.logo || suggested.logo || '',
-    signature: local?.signature || suggested.signature || '',
+    logo: synced.logo || suggested.logo || '',
+    signature: synced.signature || suggested.signature || '',
   };
 
   const [logoDataUrl, signatureDataUrl] = await Promise.all([

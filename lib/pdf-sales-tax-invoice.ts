@@ -13,7 +13,7 @@ import {
 } from './pdf-generator';
 import {
   FBR_LOGO_PATH,
-  loadPdfReportSettingsLocal,
+  ensurePdfReportSettings,
   type PdfReportSettings,
 } from './pdf-report-settings';
 import { drawFittedLogo } from './pdf-logo';
@@ -406,8 +406,12 @@ function pickTaxId(...values: Array<string | null | undefined>) {
   return '';
 }
 
-function resolveSettings(): PdfReportSettings | null {
-  return loadPdfReportSettingsLocal();
+async function resolveSettings(): Promise<PdfReportSettings | null> {
+  try {
+    return await ensurePdfReportSettings();
+  } catch {
+    return null;
+  }
 }
 
 type CompanyTaxInfo = {
@@ -633,7 +637,7 @@ async function prepareSalesTaxDoc(
   extrasOverride?: SalesTaxExtras
 ) {
   const { branding, company } = await applyBrandingToCompanyInfo(companyInfo || {});
-  const settings = resolveSettings();
+  const settings = await resolveSettings();
   const input = builder(
     docData,
     buildCompanyFromSettings(companyInfo, settings, company),
