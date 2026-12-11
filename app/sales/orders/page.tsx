@@ -8,8 +8,9 @@ import {
   Truck, DollarSign, Clock, X, ChevronDown,
   Eye, Trash2, CheckCircle, Loader2,
   FileText, CreditCard, Tag, Receipt, AlertCircle,
-  Mail, Phone, Building, Save, ArrowLeft, Edit3
+  Mail, Phone, Building, Save, ArrowLeft, Edit3, Printer, Download
 } from 'lucide-react';
+import PDFService from '@/lib/pdf-service';
 import { customerService } from '../../api/customer/route';
 import { productService } from '../../api/product/route';
 import { salesOrderService, type Order as SalesOrder } from '@/lib/sales-order-service';
@@ -579,11 +580,53 @@ export function SalesOrdersPage() {
     }
   };
 
+  const loadOrderForPdf = async (order: Order): Promise<Order> => {
+    const id = order._id || order.id || '';
+    if (!id) return order;
+    try {
+      return await salesOrderService.getOrderById(id);
+    } catch {
+      return order;
+    }
+  };
+
+  const handlePrintOrder = async (order: Order) => {
+    try {
+      setActionLoading(`print-${order._id || order.id}`);
+      const data = await loadOrderForPdf(order);
+      await PDFService.printSalesOrderPDF(data);
+    } catch (error: any) {
+      console.error('Failed to print sales order:', error);
+      alert(error.message || 'Failed to print sales order');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleDownloadOrderPDF = async (order: Order) => {
+    try {
+      setActionLoading(`pdf-${order._id || order.id}`);
+      const data = await loadOrderForPdf(order);
+      await PDFService.downloadSalesOrderPDF(data);
+    } catch (error: any) {
+      console.error('Failed to download sales order:', error);
+      alert(error.message || 'Failed to download sales order PDF');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
   const handleOrderAction = (action: SalesOrderAction, order: Order) => {
     switch (action) {
       case 'view':
         setSelectedOrder(order);
         setShowDetailModal(true);
+        break;
+      case 'print':
+        void handlePrintOrder(order);
+        break;
+      case 'downloadPdf':
+        void handleDownloadOrderPDF(order);
         break;
       case 'report':
         setReportOrder(order);
@@ -835,6 +878,9 @@ export function SalesOrdersPage() {
             setShowDetailModal(false);
             setReportOrder(selectedOrder);
           }}
+          onPrint={() => handlePrintOrder(selectedOrder)}
+          onDownloadPDF={() => handleDownloadOrderPDF(selectedOrder)}
+          actionLoading={actionLoading}
         />
       )}
 
@@ -880,6 +926,9 @@ function OrderDetailModal({
   onCreateDelivery,
   onCreateInvoice,
   onReport,
+  onPrint,
+  onDownloadPDF,
+  actionLoading,
 }: {
   order: Order;
   onClose: () => void;
@@ -887,8 +936,12 @@ function OrderDetailModal({
   onCreateDelivery?: (order: Order) => void;
   onCreateInvoice?: (order: Order) => void;
   onReport?: () => void;
+  onPrint?: () => void;
+  onDownloadPDF?: () => void;
+  actionLoading?: string | null;
 }) {
   const { formatAmount } = useCurrency();
+  const orderKey = order._id || order.id || '';
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
@@ -988,8 +1041,38 @@ function OrderDetailModal({
             </div>
           )}
 
-          {(onEdit || onCreateDelivery || onCreateInvoice || onReport) && (
+          {(onEdit || onCreateDelivery || onCreateInvoice || onReport || onPrint || onDownloadPDF) && (
             <div className="border-t border-gray-100 pt-4 flex flex-wrap gap-2 justify-end">
+              {onPrint && (
+                <button
+                  type="button"
+                  onClick={onPrint}
+                  disabled={actionLoading === `print-${orderKey}`}
+                  className="flex items-center gap-2 px-4 py-2 border border-emerald-600 text-emerald-700 rounded-lg text-sm font-semibold hover:bg-emerald-50 transition-all disabled:opacity-50"
+                >
+                  {actionLoading === `print-${orderKey}` ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Printer className="w-4 h-4" />
+                  )}
+                  Print
+                </button>
+              )}
+              {onDownloadPDF && (
+                <button
+                  type="button"
+                  onClick={onDownloadPDF}
+                  disabled={actionLoading === `pdf-${orderKey}`}
+                  className="flex items-center gap-2 px-4 py-2 border border-purple-500 text-purple-600 rounded-lg text-sm font-semibold hover:bg-purple-50 transition-all disabled:opacity-50"
+                >
+                  {actionLoading === `pdf-${orderKey}` ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  Download PDF
+                </button>
+              )}
               {onReport && (
                 <button
                   type="button"

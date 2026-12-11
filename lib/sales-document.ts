@@ -120,8 +120,15 @@ export function mapOrderToDocument(order: Order): SalesDocument {
       phone: text(order.customerPhone) || undefined,
       company: text(order.customerCompany) || undefined,
       taxId: text(order.customerTaxId) || undefined,
-      billingAddress: addressText(order.billingAddress as any) || undefined,
-      shippingAddress: addressText(order.shippingAddress as any) || undefined,
+      billingAddress:
+        addressText(order.billingAddress as any) ||
+        addressText((order as any).customer?.billingAddress) ||
+        addressText((order as any).customer?.address) ||
+        undefined,
+      shippingAddress:
+        addressText(order.shippingAddress as any) ||
+        addressText((order as any).customer?.shippingAddress) ||
+        undefined,
     },
     meta,
     items: (order.items || []).map((item) => ({

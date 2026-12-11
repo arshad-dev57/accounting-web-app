@@ -211,20 +211,31 @@ export function periodText(period?: { from?: string | null; to?: string | null }
   return `Up to ${dateLabel(period.to)}`;
 }
 
-export function addressText(address?: Record<string, unknown> | null): string {
-  if (!address || typeof address !== 'object') return '';
+export function addressText(address?: Record<string, unknown> | null | string): string {
+  if (!address) return '';
+  if (typeof address === 'string') {
+    const trimmed = address.trim();
+    if (!trimmed || trimmed === '[object Object]') return '';
+    return trimmed;
+  }
+  if (typeof address !== 'object') return '';
   const pick = (key: string) => {
     const value = (address as Record<string, unknown>)[key];
     return typeof value === 'string' ? value.trim() : '';
   };
-  return [
-    pick('street'),
-    pick('addressLine1'),
+  const street = [pick('street'), pick('addressLine1'), pick('addressLine2')].filter(Boolean);
+  const locality = [
     pick('city'),
     pick('state'),
-    pick('postalCode'),
+    pick('postalCode') || pick('zip'),
     pick('country'),
-  ]
-    .filter(Boolean)
-    .join(', ');
+  ].filter(Boolean);
+  // Empty snapshot like { country: "Pakistan" } should not block customer.address fallback
+  if (
+    street.length === 0 &&
+    locality.filter((p) => p.toLowerCase() !== 'pakistan').length === 0
+  ) {
+    return '';
+  }
+  return [...street, ...locality].filter((part, i, arr) => arr.indexOf(part) === i).join(', ');
 }

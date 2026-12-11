@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, RefreshCw, Plus, Eye, X, Download, Edit3, Save, Loader2, Trash2, FileText, Banknote } from 'lucide-react';
+import { Search, RefreshCw, Plus, Eye, X, Download, Edit3, Save, Loader2, Trash2, FileText, Banknote, Printer } from 'lucide-react';
 import { SalesInvoice, InvoiceStats } from '@/types/sales-invoice';
 import CreateInvoiceWizard from '@/components/sales-invoices/CreateInvoiceWizard';
 import CreatePaymentFromInvoiceModal from '@/components/sales/CreatePaymentFromInvoiceModal';
@@ -210,19 +210,35 @@ export function SalesInvoicesPage({
     }
   };
 
+  const loadInvoiceForPdf = async (invoice: SalesInvoice): Promise<SalesInvoice> => {
+    // Always reload detail so nested customer.address is available for Bill To
+    const response = await fetch(`/api/sales-invoices/${invoice.id}`, { headers: authHeaders() });
+    const result = await response.json();
+    if (result?.success && result.data) return result.data;
+    return invoice;
+  };
+
   const handleDownloadInvoicePDF = async (invoice: SalesInvoice) => {
     try {
       setActionLoading(`pdf-${invoice.id}`);
-      let data: SalesInvoice = invoice;
-      if (!data.items?.length) {
-        const response = await fetch(`/api/sales-invoices/${invoice.id}`, { headers: authHeaders() });
-        const result = await response.json();
-        if (result?.success && result.data) data = result.data;
-      }
+      const data = await loadInvoiceForPdf(invoice);
       await PDFService.downloadInvoicePDF(data, undefined, `Sales_Invoice_${data.invoiceNumber}.pdf`);
     } catch (error: any) {
       console.error('Failed to download invoice:', error);
       alert(error.message || 'Failed to download invoice PDF');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handlePrintInvoice = async (invoice: SalesInvoice) => {
+    try {
+      setActionLoading(`print-${invoice.id}`);
+      const data = await loadInvoiceForPdf(invoice);
+      await PDFService.printInvoicePDF(data);
+    } catch (error: any) {
+      console.error('Failed to print invoice:', error);
+      alert(error.message || 'Failed to print invoice');
     } finally {
       setActionLoading(null);
     }
@@ -412,6 +428,14 @@ export function SalesInvoicesPage({
                         <FileText size={16} />
                       </button>
                       <button
+                        onClick={() => handlePrintInvoice(invoice)}
+                        disabled={actionLoading === `print-${invoice.id}`}
+                        className="p-1.5 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors disabled:opacity-50"
+                        title="Print"
+                      >
+                        <Printer size={16} />
+                      </button>
+                      <button
                         onClick={() => handleDownloadInvoicePDF(invoice)}
                         disabled={actionLoading === `pdf-${invoice.id}`}
                         className="p-1.5 text-gray-600 hover:text-purple-600 hover:bg-purple-50 rounded transition-colors disabled:opacity-50"
@@ -460,6 +484,7 @@ export function SalesInvoicesPage({
           }}
           onSaveEdit={handleSaveInvoiceEdit}
           onDownloadPDF={handleDownloadInvoicePDF}
+          onPrint={handlePrintInvoice}
           onReport={() => {
             setSelectedInvoice(null);
             setInvoiceStartEditing(false);
@@ -503,6 +528,7 @@ function SalesInvoiceDetailModal({
   onClose,
   onSaveEdit,
   onDownloadPDF,
+  onPrint,
   onReport,
   onCreatePayment,
   actionLoading,
@@ -514,6 +540,7 @@ function SalesInvoiceDetailModal({
   onClose: () => void;
   onSaveEdit: (id: string, data: Record<string, unknown>) => Promise<void>;
   onDownloadPDF: (invoice: SalesInvoice) => Promise<void>;
+  onPrint?: (invoice: SalesInvoice) => Promise<void>;
   onReport?: () => void;
   onCreatePayment?: (invoice: SalesInvoice) => void;
   actionLoading: string | null;
@@ -805,6 +832,21 @@ function SalesInvoiceDetailModal({
               className="px-5 py-2 text-sm font-semibold border border-[#014582] text-[#014582] hover:bg-[#014582]/5 rounded-lg transition-all flex items-center justify-center gap-2"
             >
               <FileText className="w-3.5 h-3.5" /> Report
+            </button>
+          )}
+          {onPrint && (
+            <button
+              type="button"
+              onClick={() => onPrint(invoice)}
+              disabled={actionLoading === `print-${invoice.id}`}
+              className="px-5 py-2 text-sm font-semibold border border-emerald-600 text-emerald-700 hover:bg-emerald-50 rounded-lg transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {actionLoading === `print-${invoice.id}` ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Printer className="w-3.5 h-3.5" />
+              )}
+              Print
             </button>
           )}
           <button

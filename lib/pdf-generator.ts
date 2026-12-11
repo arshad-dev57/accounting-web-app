@@ -514,60 +514,179 @@ export const savePDFAsync = async (data: PDFGeneratorData, filename?: string): P
 };
 
 
+/** Supplier address from document snapshot + nested supplier record. */
+export function resolveSupplierPrintAddress(doc: any): string {
+  const supplier = doc?.supplier || {};
+  const candidates = [
+    doc?.supplierAddress,
+    supplier?.address,
+    [supplier?.city, supplier?.country].filter(Boolean).join(', '),
+    [doc?.supplierCity, doc?.supplierCountry].filter(Boolean).join(', '),
+  ];
+  for (const candidate of candidates) {
+    const formatted = formatPartyAddress(candidate);
+    if (formatted) return formatted;
+  }
+  return '';
+}
+
 export const createPurchaseOrderPDFData = (
   orderData: any,
   companyInfo: CompanyInfo
 ): PDFGeneratorData => ({
   company: companyInfo,
   recipient: {
-    name: orderData.supplierName,
-    address: orderData.supplierAddress,
-    phone: orderData.supplierPhone,
-    email: orderData.supplierEmail
+    name: orderData.supplierName || orderData.supplier?.name || 'Supplier',
+    address: resolveSupplierPrintAddress(orderData),
+    phone: orderData.supplierPhone || orderData.supplier?.phone,
+    email: orderData.supplierEmail || orderData.supplier?.email,
   },
   metadata: {
     documentNumber: orderData.orderNumber,
     documentDate: orderData.orderDate,
     expectedDate: orderData.expectedDeliveryDate,
-    documentType: 'Purchase Order'
+    documentType: 'Purchase Order',
   },
-  items: orderData.items.map((item: any) => ({
-    name: item.productName,
-    sku: item.sku,
+  items: (orderData.items || []).map((item: any) => ({
+    name: item.productName || item.product?.name || 'Item',
+    sku: item.sku || item.product?.sku,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
     discount: item.discount,
     taxRate: item.taxRate,
-    lineTotal: item.lineTotal
+    lineTotal: item.lineTotal,
   })),
   totals: {
-    subtotal: orderData.subtotal,
-    totalDiscount: orderData.totalDiscount,
-    totalTax: orderData.totalTax,
-    grandTotal: orderData.grandTotal
+    subtotal: orderData.subtotal || 0,
+    totalDiscount: orderData.totalDiscount || 0,
+    totalTax: orderData.totalTax || 0,
+    grandTotal: orderData.grandTotal || 0,
   },
-  notes: orderData.notes,
+  notes: sanitizeInvoiceNotes(orderData.notes),
   termsConditions: orderData.termsConditions,
-  currency: 'PKR'
+  currency: 'PKR',
 });
 
-function formatPartyAddress(value: any): string {
+export const createSalesOrderPDFData = (
+  orderData: any,
+  companyInfo: CompanyInfo
+): PDFGeneratorData => ({
+  company: companyInfo,
+  recipient: {
+    name: orderData.customerName || orderData.customer?.name || 'Customer',
+    address: resolveCustomerPrintAddress(orderData),
+    phone: orderData.customerPhone || orderData.customer?.phone,
+    email: orderData.customerEmail || orderData.customer?.email,
+  },
+  metadata: {
+    documentNumber: orderData.orderNumber,
+    documentDate: orderData.orderDate,
+    expectedDate: orderData.expectedDeliveryDate || orderData.deliveryDate,
+    documentType: 'Sales Order',
+  },
+  items: (orderData.items || []).map((item: any) => ({
+    name: item.productName || item.product?.name || 'Item',
+    sku: item.sku || item.product?.sku,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+    discount: item.discount,
+    taxRate: item.taxRate,
+    lineTotal:
+      item.lineTotal ??
+      item.totalPrice ??
+      (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
+  })),
+  totals: {
+    subtotal: orderData.subtotal || 0,
+    totalDiscount: orderData.totalDiscount ?? orderData.discountTotal ?? 0,
+    totalTax: orderData.totalTax ?? orderData.taxTotal ?? 0,
+    grandTotal: orderData.grandTotal ?? orderData.totalAmount ?? 0,
+  },
+  notes: sanitizeInvoiceNotes(
+    orderData.customerNotes || orderData.orderNotes || orderData.notes
+  ),
+  termsConditions: orderData.termsConditions,
+  currency: 'PKR',
+});
+
+export function formatPartyAddress(value: any): string {
   if (!value) return '';
-  if (typeof value === 'string') return value;
-  return [
+  if (typeof value === 'string') {
+    // Avoid printing "[object Object]" when a stringified object slipped in
+    const trimmed = value.trim();
+    if (!trimmed || trimmed === '[object Object]') return '';
+    return trimmed;
+  }
+  if (typeof value !== 'object') return String(value);
+
+  const street = [
     value.street,
     value.addressLine1,
+    value.addressLine2,
     value.line1,
-    value.address,
+    value.line2,
+    typeof value.address === 'string' ? value.address : '',
+  ]
+    .map((part) => (part == null ? '' : String(part).trim()))
+    .filter(Boolean);
+
+  const locality = [
     value.city,
     value.state,
     value.postalCode || value.zip,
     value.country,
   ]
     .map((part) => (part == null ? '' : String(part).trim()))
-    .filter(Boolean)
+    .filter(Boolean);
+
+  // Empty snapshot like { country: "Pakistan", street: "" } is not a real address
+  if (street.length === 0 && locality.filter((p) => p.toLowerCase() !== 'pakistan').length === 0) {
+    return '';
+  }
+
+  return [...street, ...locality]
     .filter((part, i, arr) => arr.indexOf(part) === i)
     .join(', ');
+}
+
+/** First usable address from nested customer details, then document snapshots. */
+export function resolveCustomerPrintAddress(invoice: any): string {
+  const customer = invoice?.customer || invoice?.salesOrder?.customer || {};
+  const candidates = [
+    // Customer master first — order/invoice snapshots are often empty placeholders
+    customer?.billingAddress,
+    customer?.shippingAddress,
+    customer?.address,
+    invoice?.customerAddress,
+    invoice?.billingAddress,
+    invoice?.shippingAddress,
+    invoice?.salesOrder?.billingAddress,
+    invoice?.salesOrder?.shippingAddress,
+    [customer?.city, customer?.country].filter(Boolean).join(', '),
+  ];
+  for (const candidate of candidates) {
+    const formatted = formatPartyAddress(candidate);
+    if (formatted) return formatted;
+  }
+  return '';
+}
+
+/** Strip internal link metadata stored in invoice notes (not for customer print). */
+export function sanitizeInvoiceNotes(value: any): string {
+  if (!value) return '';
+  const text = typeof value === 'string' ? value : String(value);
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line &&
+        !line.startsWith('__LINKED_ORDERS__:') &&
+        !line.startsWith('__LINKED_DELIVERIES__:') &&
+        !line.startsWith('__LINKED_')
+    )
+    .join('\n')
+    .trim();
 }
 
 function formatPdfDate(value: any): string {
@@ -629,13 +748,11 @@ export const createInvoicePDFData = (
         }
       : {
           name: invoiceData.customerName || invoiceData.supplierName || invoiceData.customer?.name || invoiceData.supplier?.name || '—',
-          address: formatPartyAddress(
-            invoiceData.customerAddress ||
-              invoiceData.supplierAddress ||
-              invoiceData.billingAddress ||
-              invoiceData.customer?.address ||
-              invoiceData.supplier?.address
-          ),
+          address:
+            resolveCustomerPrintAddress(invoiceData) ||
+            formatPartyAddress(
+              invoiceData.supplierAddress || invoiceData.supplier?.address
+            ),
           phone: invoiceData.customerPhone || invoiceData.supplierPhone || invoiceData.customer?.phone || invoiceData.supplier?.phone,
           email: invoiceData.customerEmail || invoiceData.supplierEmail || invoiceData.customer?.email || invoiceData.supplier?.email,
         },
@@ -665,7 +782,7 @@ export const createInvoicePDFData = (
           balance: Number(invoiceData.outstanding) || 0,
         }
       : baseTotals,
-    notes: invoiceData.notes,
+    notes: sanitizeInvoiceNotes(invoiceData.notes),
     termsConditions: invoiceData.termsConditions,
     currency: 'PKR',
   };
@@ -714,33 +831,33 @@ export const createGoodsReceivingPDFData = (
 ): PDFGeneratorData => ({
   company: companyInfo,
   recipient: {
-    name: grnData.supplierName,
-    address: grnData.supplierAddress,
-    phone: grnData.supplierPhone,
-    email: grnData.supplierEmail
+    name: grnData.supplierName || grnData.supplier?.name || 'Supplier',
+    address: resolveSupplierPrintAddress(grnData),
+    phone: grnData.supplierPhone || grnData.supplier?.phone,
+    email: grnData.supplierEmail || grnData.supplier?.email,
   },
   metadata: {
     documentNumber: grnData.grnNumber,
     documentDate: grnData.receivingDate,
-    documentType: 'Goods Receiving Note'
+    documentType: 'Goods Receiving Note',
   },
-  items: grnData.items.map((item: any) => ({
-    name: item.productName,
-    sku: item.sku,
+  items: (grnData.items || []).map((item: any) => ({
+    name: item.productName || item.product?.name || 'Item',
+    sku: item.sku || item.product?.sku,
     quantity: item.receivingQuantity,
-    unitPrice: 0, // GRN doesn't have unit price
+    unitPrice: 0,
     discount: 0,
     taxRate: 0,
-    lineTotal: 0, // GRN doesn't have line total
-    description: `Ordered: ${item.orderedQuantity} | Received: ${item.receivingQuantity} | Remaining: ${item.remainingQuantity}`
+    lineTotal: 0,
+    description: `Ordered: ${item.orderedQuantity} | Received: ${item.receivingQuantity} | Remaining: ${item.remainingQuantity}`,
   })),
   totals: {
     subtotal: 0,
     totalDiscount: 0,
     totalTax: 0,
-    grandTotal: 0
+    grandTotal: 0,
   },
-  notes: grnData.notes,
+  notes: sanitizeInvoiceNotes(grnData.notes),
   termsConditions: '',
-  currency: 'PKR'
+  currency: 'PKR',
 });

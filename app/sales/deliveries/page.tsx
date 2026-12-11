@@ -6,7 +6,7 @@ import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
   Plus, Search, RefreshCw, Truck, Clock, 
-  CheckCircle, Loader2, X, ChevronDown, Eye, Trash2, Edit3, Save, FileText
+  CheckCircle, Loader2, X, ChevronDown, Eye, Trash2, Edit3, Save, FileText, Printer, Download
 } from 'lucide-react';
 import { Delivery, DeliveryStats } from '@/types/delivery';
 import {
@@ -19,6 +19,7 @@ import { CustomerFilter, type CustomerFilterValue } from '@/components/common/Cu
 import { SalesDocumentModal } from '@/components/sales-documents/SalesDocumentModal';
 import { mapDeliveryToDocument } from '@/lib/sales-document';
 import { useCurrency } from '@/lib/currency-context';
+import PDFService from '@/lib/pdf-service';
 import PortalActionsMenu from '../../components/purchases/PortalActionsMenu';
 import CreateInvoiceFromDeliveryModal from '../../components/sales/CreateInvoiceFromDeliveryModal';
 
@@ -154,10 +155,60 @@ export function DeliveriesPage() {
     return delivery.hasInvoiceRemaining === true;
   };
 
+  const authHeaders = (): HeadersInit => {
+    const token = localStorage.getItem('auth_token');
+    const headers: HeadersInit = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    return headers;
+  };
+
+  const loadDeliveryForPdf = async (delivery: Delivery): Promise<Delivery> => {
+    try {
+      const response = await fetch(`/api/deliveries/${delivery.id}`, { headers: authHeaders() });
+      const result = await response.json();
+      if (result?.success && result.data) return result.data;
+    } catch {
+      /* fall through */
+    }
+    return delivery;
+  };
+
+  const handlePrintDelivery = async (delivery: Delivery) => {
+    try {
+      setActionLoading(`print-${delivery.id}`);
+      const data = await loadDeliveryForPdf(delivery);
+      await PDFService.printDeliveryPDF(data);
+    } catch (error: any) {
+      console.error('Failed to print delivery:', error);
+      alert(error.message || 'Failed to print delivery');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleDownloadDeliveryPDF = async (delivery: Delivery) => {
+    try {
+      setActionLoading(`pdf-${delivery.id}`);
+      const data = await loadDeliveryForPdf(delivery);
+      await PDFService.downloadDeliveryPDF(data);
+    } catch (error: any) {
+      console.error('Failed to download delivery:', error);
+      alert(error.message || 'Failed to download delivery PDF');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
   const handleDeliveryAction = (action: string, delivery: Delivery) => {
     switch (action) {
       case 'view':
         handleDeliveryClick(delivery);
+        break;
+      case 'print':
+        void handlePrintDelivery(delivery);
+        break;
+      case 'downloadPdf':
+        void handleDownloadDeliveryPDF(delivery);
         break;
       case 'report':
         setReportDelivery(delivery);
@@ -512,6 +563,18 @@ export function DeliveriesPage() {
                               show: true,
                             },
                             {
+                              key: 'print',
+                              label: 'Print',
+                              icon: <Printer className="w-3.5 h-3.5" />,
+                              show: true,
+                            },
+                            {
+                              key: 'downloadPdf',
+                              label: 'Download PDF',
+                              icon: <Download className="w-3.5 h-3.5" />,
+                              show: true,
+                            },
+                            {
                               key: 'report',
                               label: 'Delivery report',
                               icon: <FileText className="w-3.5 h-3.5" />,
@@ -608,6 +671,8 @@ export function DeliveriesPage() {
             setShowDetailModal(false);
             setReportDelivery(selectedDelivery);
           }}
+          onPrint={() => handlePrintDelivery(selectedDelivery)}
+          onDownloadPDF={() => handleDownloadDeliveryPDF(selectedDelivery)}
           actionLoading={actionLoading}
         />
       )}
@@ -640,6 +705,8 @@ function DeliveryDetailModal({
   onConfirm,
   onCreateInvoice,
   onReport,
+  onPrint,
+  onDownloadPDF,
   actionLoading,
 }: {
   delivery: Delivery;
@@ -649,6 +716,8 @@ function DeliveryDetailModal({
   onConfirm?: (id: string) => void;
   onCreateInvoice?: (delivery: Delivery) => void;
   onReport?: () => void;
+  onPrint?: () => void;
+  onDownloadPDF?: () => void;
   actionLoading: string | null;
 }) {
   const canEdit = !delivery.confirmedAt;
@@ -815,8 +884,36 @@ function DeliveryDetailModal({
             </div>
           </div>
 
-          {(canEdit || canConfirm || (canCreateInvoice && onCreateInvoice) || onReport) && (
+          {(canEdit || canConfirm || (canCreateInvoice && onCreateInvoice) || onReport || onPrint || onDownloadPDF) && (
             <div className="border-t border-gray-100 pt-4 flex flex-wrap gap-3 justify-end">
+              {onPrint && !editing && (
+                <button
+                  onClick={onPrint}
+                  disabled={actionLoading === `print-${delivery.id}`}
+                  className="flex items-center gap-2 px-4 py-2 border border-emerald-600 text-emerald-700 rounded-lg text-sm font-semibold hover:bg-emerald-50 disabled:opacity-50"
+                >
+                  {actionLoading === `print-${delivery.id}` ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Printer className="w-4 h-4" />
+                  )}
+                  Print
+                </button>
+              )}
+              {onDownloadPDF && !editing && (
+                <button
+                  onClick={onDownloadPDF}
+                  disabled={actionLoading === `pdf-${delivery.id}`}
+                  className="flex items-center gap-2 px-4 py-2 border border-purple-500 text-purple-600 rounded-lg text-sm font-semibold hover:bg-purple-50 disabled:opacity-50"
+                >
+                  {actionLoading === `pdf-${delivery.id}` ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  Download PDF
+                </button>
+              )}
               {onReport && !editing && (
                 <button
                   onClick={onReport}

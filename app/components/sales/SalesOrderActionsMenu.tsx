@@ -1,6 +1,6 @@
 'use client';
 
-import { Eye, Edit3, Truck, FileText, X as XIcon, Trash2 } from 'lucide-react';
+import { Eye, Edit3, Truck, FileText, X as XIcon, Trash2, Printer, Download } from 'lucide-react';
 import PortalActionsMenu from '../purchases/PortalActionsMenu';
 import type { Order } from '@/lib/sales-order-service';
 
@@ -11,7 +11,9 @@ export type SalesOrderAction =
   | 'createInvoice'
   | 'cancel'
   | 'delete'
-  | 'report';
+  | 'report'
+  | 'print'
+  | 'downloadPdf';
 
 interface SalesOrderActionsMenuProps {
   order: Order;
@@ -39,6 +41,18 @@ export default function SalesOrderActionsMenu({ order, onAction }: SalesOrderAct
       key: 'view',
       label: 'View details',
       icon: <Eye className="w-3.5 h-3.5" />,
+      show: true,
+    },
+    {
+      key: 'print',
+      label: 'Print',
+      icon: <Printer className="w-3.5 h-3.5" />,
+      show: true,
+    },
+    {
+      key: 'downloadPdf',
+      label: 'Download PDF',
+      icon: <Download className="w-3.5 h-3.5" />,
       show: true,
     },
     {

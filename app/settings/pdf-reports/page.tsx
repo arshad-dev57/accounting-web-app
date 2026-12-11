@@ -15,10 +15,13 @@ import {
   LayoutTemplate,
   ToggleLeft,
   Palette,
+  Eraser,
+  ShieldCheck,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import {
   DEFAULT_PDF_REPORT_SETTINGS,
+  FBR_LOGO_PATH,
   loadPdfReportSettingsLocal,
   normalizePdfReportSettings,
   savePdfReportSettingsLocal,
@@ -60,6 +63,7 @@ export default function PdfReportSettingsPage() {
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState('');
   const [signaturePreview, setSignaturePreview] = useState('');
+  const [signatureMode, setSignatureMode] = useState<'upload' | 'draw'>('upload');
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
@@ -85,6 +89,9 @@ export default function PdfReportSettingsPage() {
           ...prev,
           companyName: suggested.companyName || '',
           companyAddress: suggested.companyAddress || '',
+          companyPhone: suggested.companyPhone || '',
+          strn: suggested.strn || '',
+          ntn: suggested.ntn || '',
           logo: suggested.logo || '',
           signature: suggested.signature || '',
         }));
@@ -111,6 +118,9 @@ export default function PdfReportSettingsPage() {
         !!data.logo ||
         !!data.signature ||
         !!data.companyName ||
+        !!data.companyPhone ||
+        !!data.strn ||
+        !!data.ntn ||
         (data.footerText &&
           data.footerText !== DEFAULT_PDF_REPORT_SETTINGS.footerText);
 
@@ -149,6 +159,13 @@ export default function PdfReportSettingsPage() {
     update('signature', url);
   };
 
+  const onDrawSignature = (dataUrl: string) => {
+    setSignatureFile(null);
+    setSignaturePreview(dataUrl);
+    update('signature', dataUrl);
+    if (signatureInputRef.current) signatureInputRef.current.value = '';
+  };
+
   const clearLogo = () => {
     setLogoFile(null);
     setLogoPreview('');
@@ -170,11 +187,15 @@ export default function PdfReportSettingsPage() {
       const form = new FormData();
       form.append('companyName', settings.companyName.trim());
       form.append('companyAddress', settings.companyAddress.trim());
+      form.append('companyPhone', settings.companyPhone.trim());
+      form.append('strn', settings.strn.trim());
+      form.append('ntn', settings.ntn.trim());
       form.append('showLogo', String(settings.showLogo));
       form.append('showSignature', String(settings.showSignature));
       form.append('showCompanyName', String(settings.showCompanyName));
       form.append('showAddress', String(settings.showAddress));
       form.append('showPageNumbers', String(settings.showPageNumbers));
+      form.append('fbrEnabled', String(settings.fbrEnabled));
       form.append('layout', settings.layout);
       form.append('logoPosition', settings.logoPosition);
       form.append('headerSubtitle', settings.headerSubtitle.trim());
@@ -188,26 +209,48 @@ export default function PdfReportSettingsPage() {
         settings.signatureLabel.trim() ||
           DEFAULT_PDF_REPORT_SETTINGS.signatureLabel
       );
+      form.append('fbrTestingNumber', settings.fbrTestingNumber.trim());
 
-      // Keep existing remote URLs when no new file picked
-      if (!logoFile && settings.logo && settings.logo.startsWith('http')) {
+      const keepUrl = (value?: string) =>
+        Boolean(
+          value &&
+            (value.startsWith('http://') ||
+              value.startsWith('https://') ||
+              value.startsWith('data:'))
+        );
+      const dataUrlToFile = async (dataUrl: string, filename: string) => {
+        const res = await fetch(dataUrl);
+        const blob = await res.blob();
+        return new File([blob], filename, { type: blob.type || 'image/png' });
+      };
+
+      if (logoFile) {
+        form.append('logo', logoFile);
+      } else if (settings.logo.startsWith('data:')) {
+        form.append('logo', await dataUrlToFile(settings.logo, 'logo.png'));
+      } else if (keepUrl(settings.logo)) {
         form.append('logo', settings.logo);
       }
-      if (
-        !signatureFile &&
-        settings.signature &&
-        settings.signature.startsWith('http')
-      ) {
+
+      if (signatureFile) {
+        form.append('signature', signatureFile);
+      } else if (settings.signature.startsWith('data:')) {
+        form.append(
+          'signature',
+          await dataUrlToFile(settings.signature, 'signature.png')
+        );
+      } else if (keepUrl(settings.signature)) {
         form.append('signature', settings.signature);
       }
-      if (logoFile) form.append('logo', logoFile);
-      if (signatureFile) form.append('signature', signatureFile);
 
-      // Always persist locally first (Flutter also does this on failure)
       const localPayload = {
         ...settings,
         companyName: settings.companyName.trim(),
         companyAddress: settings.companyAddress.trim(),
+        companyPhone: settings.companyPhone.trim(),
+        strn: settings.strn.trim(),
+        ntn: settings.ntn.trim(),
+        fbrTestingNumber: settings.fbrTestingNumber.trim(),
         footerText:
           settings.footerText.trim() || DEFAULT_PDF_REPORT_SETTINGS.footerText,
         signatureLabel:
@@ -232,9 +275,8 @@ export default function PdfReportSettingsPage() {
         savePdfReportSettingsLocal(normalized);
         toast.success('PDF report settings saved');
       } else {
-        toast.error(
-          result.message || 'Saved locally; server sync failed'
-        );
+        const detail = result.error || result.message || 'Saved locally; server sync failed';
+        toast.error(String(detail));
       }
     } catch (e: any) {
       console.error(e);
@@ -260,7 +302,6 @@ export default function PdfReportSettingsPage() {
 
   return (
     <div className="space-y-6 pb-24">
-      {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="p-3 rounded-xl bg-[#1088dd] text-white">
@@ -269,14 +310,13 @@ export default function PdfReportSettingsPage() {
           <div>
             <h1 className="text-2xl font-bold text-gray-900">PDF Report Settings</h1>
             <p className="text-sm text-gray-500 mt-1">
-              Configure logo, signature, layout & branding for all PDF reports
+              Configure logo, signature, tax IDs, FBR & branding for PDF reports
             </p>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
-        {/* Left column */}
         <div className="xl:col-span-3 space-y-4">
           <SectionCard
             title="Company branding"
@@ -310,6 +350,33 @@ export default function PdfReportSettingsPage() {
               />
             </Field>
 
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Field label="Telephone number">
+                <input
+                  value={settings.companyPhone}
+                  onChange={(e) => update('companyPhone', e.target.value)}
+                  className="input"
+                  placeholder="e.g. 042-1234567"
+                />
+              </Field>
+              <Field label="STRN">
+                <input
+                  value={settings.strn}
+                  onChange={(e) => update('strn', e.target.value)}
+                  className="input"
+                  placeholder="Sales Tax Registration No"
+                />
+              </Field>
+              <Field label="NTN">
+                <input
+                  value={settings.ntn}
+                  onChange={(e) => update('ntn', e.target.value)}
+                  className="input"
+                  placeholder="National Tax Number"
+                />
+              </Field>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <UploadBox
                 label="Logo"
@@ -319,13 +386,14 @@ export default function PdfReportSettingsPage() {
                 onClear={clearLogo}
                 icon={ImageIcon}
               />
-              <UploadBox
-                label="Signature"
+              <SignatureBox
                 preview={signaturePreview}
+                mode={signatureMode}
+                onModeChange={setSignatureMode}
                 inputRef={signatureInputRef}
                 onPick={onPickSignature}
+                onDraw={onDrawSignature}
                 onClear={clearSignature}
-                icon={PenLine}
               />
             </div>
           </SectionCard>
@@ -380,6 +448,41 @@ export default function PdfReportSettingsPage() {
             </div>
           </SectionCard>
 
+          <SectionCard
+            title="FBR Digital Invoicing"
+            subtitle="When enabled, Sales Tax Invoice PDF shows FBR logo + QR with testing number"
+            icon={ShieldCheck}
+          >
+            <Toggle
+              label="Enable FBR logo & QR"
+              checked={settings.fbrEnabled}
+              onChange={(v) => update('fbrEnabled', v)}
+            />
+            {settings.fbrEnabled && (
+              <div className="space-y-3 pt-1">
+                <Field label="FBR testing / invoice number">
+                  <input
+                    value={settings.fbrTestingNumber}
+                    onChange={(e) => update('fbrTestingNumber', e.target.value)}
+                    className="input font-mono"
+                    placeholder="Enter testing FBR invoice number"
+                  />
+                </Field>
+                <div className="rounded-xl border border-gray-100 bg-gray-50 p-3 flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={FBR_LOGO_PATH}
+                    alt="FBR Digital Invoicing"
+                    className="h-14 object-contain"
+                  />
+                  <p className="text-xs text-gray-500">
+                    This logo is saved in the project and will appear on the invoice footer with QR when FBR is enabled.
+                  </p>
+                </div>
+              </div>
+            )}
+          </SectionCard>
+
           <SectionCard title="Content text" icon={FileText}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field label="Footer text">
@@ -430,7 +533,6 @@ export default function PdfReportSettingsPage() {
           </SectionCard>
         </div>
 
-        {/* Right column */}
         <div className="xl:col-span-2 space-y-4">
           <SectionCard
             title="Live preview"
@@ -445,8 +547,13 @@ export default function PdfReportSettingsPage() {
               <SalesTaxInvoicePreview
                 companyName={settings.companyName || 'M/s Your Company'}
                 companyAddress={settings.companyAddress || 'Company address'}
+                companyPhone={settings.companyPhone}
+                strn={settings.strn}
+                ntn={settings.ntn}
                 logoPreview={settings.showLogo ? logoPreview : ''}
                 signaturePreview={settings.showSignature ? signaturePreview : ''}
+                fbrEnabled={settings.fbrEnabled}
+                fbrTestingNumber={settings.fbrTestingNumber}
               />
             ) : (
               <div
@@ -547,7 +654,6 @@ export default function PdfReportSettingsPage() {
         </div>
       </div>
 
-      {/* Sticky save bar */}
       <div className="fixed bottom-0 left-64 right-0 z-20 bg-white border-t border-gray-200 px-6 py-3 flex flex-col sm:flex-row sm:items-center gap-3 shadow-[0_-4px_16px_rgba(0,0,0,0.04)]">
         <p className="text-xs text-gray-500 flex-1">
           {syncedFromPrefs
@@ -591,33 +697,45 @@ export default function PdfReportSettingsPage() {
 function SalesTaxInvoicePreview({
   companyName,
   companyAddress,
+  companyPhone,
+  strn,
+  ntn,
   logoPreview,
   signaturePreview,
+  fbrEnabled,
+  fbrTestingNumber,
 }: {
   companyName: string;
   companyAddress: string;
+  companyPhone: string;
+  strn: string;
+  ntn: string;
   logoPreview: string;
   signaturePreview: string;
+  fbrEnabled: boolean;
+  fbrTestingNumber: string;
 }) {
+  const phone = companyPhone.trim() || '—';
+  const strnValue = strn.trim() || '—';
+  const ntnValue = ntn.trim() || '—';
+  const fbrNo = fbrTestingNumber.trim() || 'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX';
+
   return (
     <div className="rounded-xl border border-gray-300 overflow-hidden bg-white shadow-sm text-[10px] text-gray-800">
-      <div className="p-3 flex items-start justify-between gap-2 border-b border-gray-200">
-        <div className="flex items-start gap-2 min-w-0">
-          {logoPreview ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={logoPreview} alt="Logo" className="h-12 w-12 object-contain border border-gray-200 rounded" />
-          ) : (
-            <div className="h-12 w-12 border border-dashed border-gray-300 rounded flex items-center justify-center text-[9px] text-gray-400">
-              LOGO
-            </div>
-          )}
-          <div className="min-w-0">
-            <p className="font-bold text-[11px] truncate">{companyName}</p>
-            <p className="text-gray-500 line-clamp-2">{companyAddress || 'Company address'}</p>
-            <p className="text-gray-500">Tel: —</p>
+      <div className="p-3 flex items-start gap-2 border-b border-gray-200">
+        {logoPreview ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={logoPreview} alt="Logo" className="h-12 w-12 object-contain border border-gray-200 rounded" />
+        ) : (
+          <div className="h-12 w-12 border border-dashed border-gray-300 rounded flex items-center justify-center text-[9px] text-gray-400">
+            LOGO
           </div>
+        )}
+        <div className="min-w-0">
+          <p className="font-bold text-[11px] truncate">{companyName}</p>
+          <p className="text-gray-500 line-clamp-2">{companyAddress || 'Company address'}</p>
+          <p className="text-gray-500">Tel: {phone}</p>
         </div>
-        <div className="border border-gray-800 px-2 py-1 font-bold text-[10px]">LOCKED</div>
       </div>
 
       <div className="px-3 py-2 text-left border-b border-gray-200">
@@ -631,9 +749,9 @@ function SalesTaxInvoicePreview({
           <p className="font-bold">SUPPLIER</p>
           <p>Name: {companyName}</p>
           <p>Address: {companyAddress || '—'}</p>
-          <p>Telephone No: —</p>
-          <p>STRN: —</p>
-          <p>NTN: —</p>
+          <p>Telephone No: {phone}</p>
+          <p>STRN: {strnValue}</p>
+          <p>NTN: {ntnValue}</p>
         </div>
         <div className="p-2 space-y-0.5">
           <p className="font-bold">BILL TO</p>
@@ -700,20 +818,21 @@ function SalesTaxInvoicePreview({
         </div>
       </div>
 
-      <div className="px-3 py-3 text-center space-y-1 border-t border-gray-200">
-        <p>FBR Invoice Number XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX</p>
-        <div className="flex items-center justify-center gap-3">
-          <div className="bg-emerald-800 text-white text-[8px] font-bold px-2 py-1.5 rounded leading-tight">
-            FBR
-            <br />
-            DIGITAL INVOICING
-            <br />
-            SYSTEM
+      {fbrEnabled && (
+        <div className="px-3 py-3 text-center space-y-1 border-t border-gray-200">
+          <p className="break-all">FBR Invoice Number {fbrNo}</p>
+          <div className="flex items-center justify-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={FBR_LOGO_PATH}
+              alt="FBR"
+              className="h-12 object-contain"
+            />
+            <div className="w-10 h-10 border border-gray-400 bg-[linear-gradient(45deg,#111_25%,transparent_25%,transparent_50%,#111_50%,#111_75%,transparent_75%,transparent)] bg-[length:4px_4px]" />
           </div>
-          <div className="w-10 h-10 border border-gray-400 bg-[linear-gradient(45deg,#111_25%,transparent_25%,transparent_50%,#111_50%,#111_75%,transparent_75%,transparent)] bg-[length:4px_4px]" />
         </div>
-        <p className="text-right text-gray-500">Generated: 15-Oct-2026 16:54</p>
-      </div>
+      )}
+      <div className="px-3 pb-2 text-right text-gray-500">Generated: 15-Oct-2026 16:54</div>
     </div>
   );
 }
@@ -870,4 +989,197 @@ function UploadBox({
     </div>
   );
 }
+
+function SignatureBox({
+  preview,
+  mode,
+  onModeChange,
+  inputRef,
+  onPick,
+  onDraw,
+  onClear,
+}: {
+  preview: string;
+  mode: 'upload' | 'draw';
+  onModeChange: (mode: 'upload' | 'draw') => void;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onPick: (file: File | null) => void;
+  onDraw: (dataUrl: string) => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="rounded-xl border border-dashed border-gray-200 p-3 bg-gray-50">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xs font-semibold text-gray-600">Signature</span>
+        {preview && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-xs text-red-500 inline-flex items-center gap-1 hover:underline"
+          >
+            <Trash2 className="w-3 h-3" /> Clear
+          </button>
+        )}
+      </div>
+
+      <div className="flex gap-1 mb-2">
+        <button
+          type="button"
+          onClick={() => onModeChange('upload')}
+          className={`flex-1 px-2 py-1.5 rounded-lg text-xs font-medium ${
+            mode === 'upload'
+              ? 'bg-[#1088dd] text-white'
+              : 'bg-white border border-gray-200 text-gray-600'
+          }`}
+        >
+          Upload
+        </button>
+        <button
+          type="button"
+          onClick={() => onModeChange('draw')}
+          className={`flex-1 px-2 py-1.5 rounded-lg text-xs font-medium ${
+            mode === 'draw'
+              ? 'bg-[#1088dd] text-white'
+              : 'bg-white border border-gray-200 text-gray-600'
+          }`}
+        >
+          Draw
+        </button>
+      </div>
+
+      {mode === 'upload' ? (
+        <>
+          {preview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={preview} alt="Signature" className="h-20 object-contain mx-auto mb-2" />
+          ) : (
+            <div className="h-20 flex flex-col items-center justify-center text-gray-400 mb-2">
+              <PenLine className="w-6 h-6 mb-1" />
+              <span className="text-[11px]">No signature</span>
+            </div>
+          )}
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => onPick(e.target.files?.[0] || null)}
+          />
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-100"
+          >
+            <Upload className="w-4 h-4" /> Upload
+          </button>
+        </>
+      ) : (
+        <SignaturePad onSave={onDraw} />
+      )}
+    </div>
+  );
+}
+
+function SignaturePad({ onSave }: { onSave: (dataUrl: string) => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+  const [hasInk, setHasInk] = useState(false);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const ratio = window.devicePixelRatio || 1;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    ctx.scale(ratio, ratio);
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#111827';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+  }, []);
+
+  const pointFromEvent = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    drawing.current = true;
+    canvas.setPointerCapture(e.pointerId);
+    const { x, y } = pointFromEvent(e);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawing.current) return;
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!ctx) return;
+    const { x, y } = pointFromEvent(e);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    setHasInk(true);
+  };
+
+  const onPointerUp = () => {
+    drawing.current = false;
+  };
+
+  const clearPad = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    setHasInk(false);
+  };
+
+  const useSignature = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !hasInk) {
+      toast.error('Draw a signature first');
+      return;
+    }
+    onSave(canvas.toDataURL('image/png'));
+    toast.success('Signature applied');
+  };
+
+  return (
+    <div className="space-y-2">
+      <canvas
+        ref={canvasRef}
+        className="w-full h-28 rounded-lg border border-gray-200 bg-white touch-none cursor-crosshair"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerLeave={onPointerUp}
+      />
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={clearPad}
+          className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-white border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-100"
+        >
+          <Eraser className="w-3.5 h-3.5" /> Clear pad
+        </button>
+        <button
+          type="button"
+          onClick={useSignature}
+          className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#1088dd] text-white text-xs font-medium hover:bg-[#0d6fad]"
+        >
+          <PenLine className="w-3.5 h-3.5" /> Use signature
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export { PdfReportSettingsPage };

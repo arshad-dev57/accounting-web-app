@@ -473,6 +473,9 @@ export default function GoodsReceivingPage() {
       case 'downloadPdf':
         void handleDownloadGRNPDF(grn);
         break;
+      case 'print':
+        void handlePrintGRN(grn);
+        break;
       case 'send':
         void handleSendGRNEmail(grn);
         break;
@@ -494,21 +497,43 @@ export default function GoodsReceivingPage() {
   };
 
 
-  const handleDownloadGRNPDF = async (grn: GoodsReceivingModel) => {
-    await PDFService.downloadGoodsReceivingPDF(grn);
+  const loadGrnForPdf = async (grn: GoodsReceivingModel): Promise<GoodsReceivingModel> => {
+    try {
+      return await goodsReceivingService.getGRNById(grn.id);
+    } catch {
+      return grn;
+    }
   };
 
+  const handleDownloadGRNPDF = async (grn: GoodsReceivingModel) => {
+    const data = await loadGrnForPdf(grn);
+    await PDFService.downloadGoodsReceivingPDF(data);
+  };
+
+  const handlePrintGRN = async (grn: GoodsReceivingModel) => {
+    setSubmitting(true);
+    try {
+      const data = await loadGrnForPdf(grn);
+      await PDFService.printGoodsReceivingPDF(data);
+    } catch (error: any) {
+      console.error('Failed to print GRN:', error);
+      alert(error.message || 'Failed to print GRN');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleSendGRNEmail = async (grn: GoodsReceivingModel) => {
     setSubmitting(true);
     try {
-      if (!grn.supplierEmail) {
+      const data = await loadGrnForPdf(grn);
+      if (!data.supplierEmail) {
         alert('Supplier email is not available for this GRN. Please add supplier email first.');
         return;
       }
 
-      const pdfBlob = await PDFService.generateGoodsReceivingPDFBlob(grn);
-      await EmailService.sendPurchaseOrderEmail(grn, pdfBlob);
+      const pdfBlob = await PDFService.generateGoodsReceivingPDFBlob(data);
+      await EmailService.sendPurchaseOrderEmail(data, pdfBlob);
 
       alert('GRN sent successfully!');
     } catch (error: any) {
@@ -811,8 +836,13 @@ export default function GoodsReceivingPage() {
                                     grn.hasInvoiceRemaining !== false,
                                 },
                                 {
+                                  key: 'print',
+                                  label: 'Print',
+                                  icon: <Printer className="w-3.5 h-3.5" />,
+                                },
+                                {
                                   key: 'downloadPdf',
-                                  label: 'Report',
+                                  label: 'Download PDF',
                                   icon: <FileText className="w-3.5 h-3.5" />,
                                 },
                                 {
@@ -929,6 +959,7 @@ export default function GoodsReceivingPage() {
             }
           }}
           onDownloadPDF={handleDownloadGRNPDF}
+          onPrint={handlePrintGRN}
           onSendEmail={handleSendGRNEmail}
           onCreateInvoice={(g: GoodsReceivingModel) => {
             setViewingGRN(null);
@@ -1326,6 +1357,7 @@ function GRNDetailModal({
   onDelete,
   onSaveEdit,
   onDownloadPDF,
+  onPrint,
   onSendEmail,
   onCreateInvoice,
   formatDate,
@@ -1579,13 +1611,23 @@ function GRNDetailModal({
         </div>
 
         <div className="flex flex-wrap gap-2 px-4 md:px-6 py-3 md:py-4 border-t border-gray-100 bg-gray-50">
+          {onPrint && (
+            <button
+              onClick={() => onPrint(grn)}
+              disabled={submitting}
+              className="flex-1 min-w-[100px] px-3 py-2 border border-emerald-600 text-emerald-700 rounded-lg text-xs md:text-sm font-semibold hover:bg-emerald-50 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print
+            </button>
+          )}
           <button
             onClick={() => onDownloadPDF(grn)}
             disabled={submitting}
             className="flex-1 min-w-[100px] px-3 py-2 border border-[#014582] text-[#014582] rounded-lg text-xs md:text-sm font-semibold hover:bg-[#014582]/5 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
             <FileText className="w-3.5 h-3.5" />
-            Report
+            Download PDF
           </button>
           <button
             onClick={() => onSendEmail(grn)}

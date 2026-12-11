@@ -65,12 +65,14 @@ export function SalesDocumentModal({
 
   useEffect(() => {
     if (!customerId) return;
-    if (initialDocument.party.email && initialDocument.party.billingAddress) return;
     let cancelled = false;
     customerService
       .getCustomerById(customerId)
       .then((customer) => {
         if (cancelled) return;
+        const customerBilling =
+          addressText(customer.billingAddress) || addressText(customer.address) || '';
+        const customerShipping = addressText(customer.shippingAddress) || '';
         setDocument((prev) => ({
           ...prev,
           party: {
@@ -80,12 +82,8 @@ export function SalesDocumentModal({
             phone: prev.party.phone || customer.phone,
             company: prev.party.company || customer.company || customer.companyName,
             taxId: prev.party.taxId || customer.taxId,
-            billingAddress:
-              prev.party.billingAddress ||
-              addressText(customer.billingAddress || customer.address) ||
-              undefined,
-            shippingAddress:
-              prev.party.shippingAddress || addressText(customer.shippingAddress) || undefined,
+            billingAddress: prev.party.billingAddress || customerBilling || undefined,
+            shippingAddress: prev.party.shippingAddress || customerShipping || undefined,
           },
         }));
       })

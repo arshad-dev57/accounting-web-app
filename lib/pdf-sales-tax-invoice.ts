@@ -6,7 +6,16 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import QRCode from 'qrcode';
 import { applyBrandingToCompanyInfo } from './pdf-branding';
-import { loadPdfReportSettingsLocal } from './pdf-report-settings';
+import {
+  formatPartyAddress,
+  resolveCustomerPrintAddress,
+  sanitizeInvoiceNotes,
+} from './pdf-generator';
+import {
+  FBR_LOGO_PATH,
+  loadPdfReportSettingsLocal,
+  type PdfReportSettings,
+} from './pdf-report-settings';
 
 export type SalesTaxInvoiceParty = {
   name: string;
@@ -29,6 +38,10 @@ export type SalesTaxInvoiceLine = {
 };
 
 export type SalesTaxInvoiceInput = {
+  /** Shown as main heading, e.g. SALES TAX INVOICE / SALES ORDER / DELIVERY NOTE */
+  documentTitle?: string;
+  /** Label before the document number, e.g. Invoice No / Order No / Delivery No */
+  documentNumberLabel?: string;
   invoiceNumber: string;
   invoiceDate: string | Date;
   statusLabel?: string;
@@ -37,6 +50,7 @@ export type SalesTaxInvoiceInput = {
   items: SalesTaxInvoiceLine[];
   comments?: string;
   fbrInvoiceNumber?: string;
+  fbrEnabled?: boolean;
   logo?: string;
   signature?: string;
   generatedAt?: Date;
@@ -130,8 +144,7 @@ function drawPartyBox(
   }
 }
 
-function drawFbrBadge(doc: jsPDF, x: number, y: number) {
-  // Simple FBR DIGITIAL INVOICING SYSTEM badge (no external asset)
+function drawFbrBadgeFallback(doc: jsPDF, x: number, y: number) {
   doc.setFillColor(20, 90, 50);
   doc.roundedRect(x, y, 42, 18, 1, 1, 'F');
   doc.setTextColor(255, 255, 255);
@@ -155,8 +168,10 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   const logoSrc = resolveLogoSrc(input.logo);
   const logoData = logoSrc ? await loadImageDataUrl(logoSrc) : null;
   const signatureData = input.signature ? await loadImageDataUrl(resolveLogoSrc(input.signature)) : null;
+  const fbrEnabled = input.fbrEnabled === true;
+  const fbrLogoData = fbrEnabled ? await loadImageDataUrl(FBR_LOGO_PATH) : null;
 
-  // ── Header: logo + company (left), LOCKED (right) ──
+  // ── Header: logo + company (left) ──
   const headerTop = y;
   if (logoData) {
     try {
@@ -182,7 +197,7 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   doc.setFontSize(8);
   let companyY = y + 11;
   if (input.supplier.address) {
-    const addr = doc.splitTextToSize(input.supplier.address, 90);
+    const addr = doc.splitTextToSize(input.supplier.address, 120);
     doc.text(addr, companyX, companyY);
     companyY += addr.length * 3.6;
   }
@@ -191,29 +206,20 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
     companyY += 4;
   }
 
-  // LOCKED box top-right
-  const lockedW = 28;
-  const lockedH = 10;
-  const lockedX = pageW - margin - lockedW;
-  doc.setDrawColor(0);
-  doc.setLineWidth(0.5);
-  doc.rect(lockedX, headerTop, lockedW, lockedH);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.text('LOCKED', lockedX + lockedW / 2, headerTop + 6.5, { align: 'center' });
-
   y = Math.max(headerTop + 22, companyY + 2);
 
-  // ── Title block LEFT (per user request) ──
+  // ── Title block LEFT ──
+  const title = (input.documentTitle || 'SALES TAX INVOICE').toUpperCase();
+  const numberLabel = input.documentNumberLabel || 'Invoice No';
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text('SALES TAX INVOICE', margin, y);
+  doc.text(title, margin, y);
   y += 6;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   doc.text(`Date: ${formatDateShort(input.invoiceDate)}`, margin, y);
   y += 5;
-  doc.text(`Invoice No: ${input.invoiceNumber}`, margin, y);
+  doc.text(`${numberLabel}: ${input.invoiceNumber}`, margin, y);
   y += 8;
 
   // ── SUPPLIER | BILL TO ──
@@ -331,42 +337,53 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
 
   y += footBoxH + 8;
 
-  // ── FBR footer ──
-  const fbrNo =
-    input.fbrInvoiceNumber ||
-    // Placeholder pattern when FBR number not yet integrated
-    `${String(input.invoiceNumber || 'INV').replace(/\W/g, '').toUpperCase().padEnd(8, '0').slice(0, 8)}${Date.now().toString().slice(-10)}XXXXXXXXXXXXXXXXXXXXXXXX`.slice(0, 42);
+  // ── FBR footer (only when enabled) ──
+  if (fbrEnabled) {
+    const fbrNo =
+      (input.fbrInvoiceNumber && String(input.fbrInvoiceNumber).trim()) ||
+      `${String(input.invoiceNumber || 'INV').replace(/\W/g, '').toUpperCase().padEnd(8, '0').slice(0, 8)}${Date.now().toString().slice(-10)}XXXXXXXXXXXXXXXXXXXXXXXX`.slice(0, 42);
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(`FBR Invoice Number ${fbrNo}`, pageW / 2, y, { align: 'center' });
-  y += 4;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(`FBR Invoice Number ${fbrNo}`, pageW / 2, y, { align: 'center' });
+    y += 4;
 
-  const qrPayload = `FBR:${fbrNo}|INV:${input.invoiceNumber}|DATE:${formatDateShort(input.invoiceDate)}`;
-  let qrDataUrl: string | null = null;
-  try {
-    qrDataUrl = await QRCode.toDataURL(qrPayload, {
-      margin: 0,
-      width: 120,
-      errorCorrectionLevel: 'M',
-    });
-  } catch {
-    qrDataUrl = null;
-  }
-
-  const badgeX = pageW / 2 - 36;
-  drawFbrBadge(doc, badgeX, y);
-  if (qrDataUrl) {
+    const qrPayload = `FBR:${fbrNo}|INV:${input.invoiceNumber}|DATE:${formatDateShort(input.invoiceDate)}`;
+    let qrDataUrl: string | null = null;
     try {
-      doc.addImage(qrDataUrl, 'PNG', pageW / 2 + 10, y - 1, 20, 20);
+      qrDataUrl = await QRCode.toDataURL(qrPayload, {
+        margin: 0,
+        width: 120,
+        errorCorrectionLevel: 'M',
+      });
     } catch {
+      qrDataUrl = null;
+    }
+
+    const badgeX = pageW / 2 - 36;
+    if (fbrLogoData) {
+      try {
+        doc.addImage(fbrLogoData, 'PNG', badgeX, y, 42, 18);
+      } catch {
+        drawFbrBadgeFallback(doc, badgeX, y);
+      }
+    } else {
+      drawFbrBadgeFallback(doc, badgeX, y);
+    }
+
+    if (qrDataUrl) {
+      try {
+        doc.addImage(qrDataUrl, 'PNG', pageW / 2 + 10, y - 1, 20, 20);
+      } catch {
+        doc.rect(pageW / 2 + 10, y - 1, 20, 20);
+      }
+    } else {
       doc.rect(pageW / 2 + 10, y - 1, 20, 20);
     }
-  } else {
-    doc.rect(pageW / 2 + 10, y - 1, 20, 20);
+
+    y += 24;
   }
 
-  y += 24;
   doc.setFontSize(7);
   doc.setTextColor(80);
   doc.text(
@@ -387,29 +404,40 @@ function pickTaxId(...values: Array<string | null | undefined>) {
   return '';
 }
 
-/** Build Sales Tax Invoice input from a sales invoice API payload + company info. */
-export function buildSalesTaxInvoiceInput(
-  invoice: any,
-  company: {
-    name?: string;
-    address?: string;
-    phone?: string;
-    email?: string;
-    logo?: string;
-    taxId?: string;
-    strn?: string;
-    ntn?: string;
-  },
-  extras?: { signature?: string }
-): SalesTaxInvoiceInput {
-  const customer = invoice.customer || {};
-  const items: SalesTaxInvoiceLine[] = (invoice.items || []).map((item: any) => {
-    const qty = Number(item.quantity ?? item.qty ?? 0);
+function resolveSettings(): PdfReportSettings | null {
+  return loadPdfReportSettingsLocal();
+}
+
+type CompanyTaxInfo = {
+  name?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  logo?: string;
+  taxId?: string;
+  strn?: string;
+  ntn?: string;
+};
+
+type SalesTaxExtras = {
+  signature?: string;
+  fbrEnabled?: boolean;
+  fbrTestingNumber?: string;
+  documentTitle?: string;
+  documentNumberLabel?: string;
+};
+
+function mapLineItems(rawItems: any[]): SalesTaxInvoiceLine[] {
+  return (rawItems || []).map((item: any) => {
+    const qty = Number(
+      item.quantity ?? item.qty ?? item.deliveredQuantity ?? item.receivingQuantity ?? 0
+    );
     const price = Number(item.unitPrice ?? item.price ?? 0);
     const discount = Number(item.discount || 0);
     const value = Number(
       item.taxableAmount ??
         item.subtotal ??
+        item.totalPrice ??
         qty * price * (1 - discount / 100)
     );
     const ratePct = Number(item.taxRate ?? item.taxPercent ?? 0);
@@ -430,39 +458,244 @@ export function buildSalesTaxInvoiceInput(
       invoiceAmount,
     };
   });
+}
 
+function firstNonEmpty(...values: Array<string | null | undefined>) {
+  for (const v of values) {
+    if (v && String(v).trim()) return String(v).trim();
+  }
+  return '';
+}
+
+function partyFromDoc(doc: any, company: CompanyTaxInfo) {
+  const customer = doc.customer || doc.salesOrder?.customer || {};
   const companyNtn = pickTaxId(company.ntn, company.taxId);
   const companyStrn = pickTaxId(company.strn, company.taxId);
-  const customerNtn = pickTaxId(customer.taxId, customer.ntn, invoice.customerTaxId);
-  const customerStrn = pickTaxId(customer.strn, customer.gstNumber, customer.taxId, invoice.customerStrn);
+  // Prefer live customer master over empty order/invoice snapshots
+  const customerNtn = pickTaxId(
+    customer.taxId,
+    customer.ntn,
+    doc.customerTaxId,
+    doc.salesOrder?.customerTaxId
+  );
+  const customerStrn = pickTaxId(
+    customer.strn,
+    customer.gstNumber,
+    doc.customerStrn,
+    customer.taxId
+  );
 
   return {
-    invoiceNumber: String(invoice.invoiceNumber || invoice.number || '—'),
-    invoiceDate: invoice.invoiceDate || invoice.date || new Date(),
-    statusLabel: invoice.invoiceStatus || invoice.status || 'LOCKED',
     supplier: {
       name: company.name || 'Company',
-      address: company.address || '',
+      address: formatPartyAddress(company.address) || company.address || '',
       phone: company.phone || '',
       strn: companyStrn,
       ntn: companyNtn,
-    },
+    } as SalesTaxInvoiceParty,
     billTo: {
-      name: invoice.customerName || customer.name || 'Customer',
-      address:
-        invoice.customerAddress ||
-        customer.address ||
-        [customer.city, customer.country].filter(Boolean).join(', '),
-      phone: invoice.customerPhone || customer.phone || '',
+      name: firstNonEmpty(doc.customerName, customer.name, 'Customer'),
+      address: resolveCustomerPrintAddress({ ...doc, customer }),
+      phone: firstNonEmpty(
+        customer.phone,
+        doc.customerPhone,
+        doc.salesOrder?.customerPhone
+      ),
       strn: customerStrn,
       ntn: customerNtn,
-    },
-    items,
-    comments: invoice.notes || invoice.comments || '',
-    fbrInvoiceNumber: invoice.fbrInvoiceNumber || invoice.fbrNumber || undefined,
+    } as SalesTaxInvoiceParty,
+  };
+}
+
+/** Build Sales Tax Invoice input from a sales invoice API payload + company info. */
+export function buildSalesTaxInvoiceInput(
+  invoice: any,
+  company: CompanyTaxInfo,
+  extras?: SalesTaxExtras
+): SalesTaxInvoiceInput {
+  const { supplier, billTo } = partyFromDoc(invoice, company);
+  const fbrEnabled = extras?.fbrEnabled === true;
+  const fbrInvoiceNumber =
+    invoice.fbrInvoiceNumber ||
+    invoice.fbrNumber ||
+    extras?.fbrTestingNumber ||
+    undefined;
+
+  return {
+    documentTitle: extras?.documentTitle || 'SALES TAX INVOICE',
+    documentNumberLabel: extras?.documentNumberLabel || 'Invoice No',
+    invoiceNumber: String(invoice.invoiceNumber || invoice.number || '—'),
+    invoiceDate: invoice.invoiceDate || invoice.date || new Date(),
+    supplier,
+    billTo,
+    items: mapLineItems(invoice.items || []),
+    comments: sanitizeInvoiceNotes(invoice.notes || invoice.comments || ''),
+    fbrInvoiceNumber: fbrEnabled ? fbrInvoiceNumber : undefined,
+    fbrEnabled,
     logo: company.logo,
     signature: extras?.signature,
     generatedAt: new Date(),
+  };
+}
+
+/** Same layout for Sales Order. */
+export function buildSalesTaxOrderInput(
+  order: any,
+  company: CompanyTaxInfo,
+  extras?: SalesTaxExtras
+): SalesTaxInvoiceInput {
+  const { supplier, billTo } = partyFromDoc(order, company);
+  const fbrEnabled = extras?.fbrEnabled === true;
+  return {
+    documentTitle: extras?.documentTitle || 'SALES ORDER',
+    documentNumberLabel: extras?.documentNumberLabel || 'Order No',
+    invoiceNumber: String(order.orderNumber || order.number || '—'),
+    invoiceDate: order.orderDate || order.date || new Date(),
+    supplier,
+    billTo,
+    items: mapLineItems(order.items || []),
+    comments: sanitizeInvoiceNotes(
+      order.customerNotes || order.orderNotes || order.notes || ''
+    ),
+    fbrInvoiceNumber: fbrEnabled ? extras?.fbrTestingNumber || undefined : undefined,
+    fbrEnabled,
+    logo: company.logo,
+    signature: extras?.signature,
+    generatedAt: new Date(),
+  };
+}
+
+/** Same layout for Sales Delivery. */
+export function buildSalesTaxDeliveryInput(
+  delivery: any,
+  company: CompanyTaxInfo,
+  extras?: SalesTaxExtras
+): SalesTaxInvoiceInput {
+  const order = delivery.salesOrder || {};
+  const merged = {
+    ...delivery,
+    customer: delivery.customer || order.customer,
+    billingAddress: delivery.billingAddress || order.billingAddress,
+    shippingAddress: delivery.shippingAddress || order.shippingAddress,
+    customerTaxId: delivery.customerTaxId || order.customerTaxId,
+  };
+  const { supplier, billTo } = partyFromDoc(merged, company);
+
+  // Prefer order line prices when delivery lines have no price
+  const orderItemsByProduct = new Map(
+    (order.items || []).map((oi: any) => [String(oi.productId || oi.id), oi])
+  );
+  const rawItems = (delivery.items || []).map((item: any) => {
+    const linked =
+      orderItemsByProduct.get(String(item.productId || '')) ||
+      orderItemsByProduct.get(String(item.orderItemId || '')) ||
+      {};
+    return {
+      ...item,
+      quantity: item.deliveredQuantity ?? item.quantity ?? item.qty,
+      unitPrice: item.unitPrice ?? linked.unitPrice ?? 0,
+      discount: item.discount ?? linked.discount ?? 0,
+      taxRate: item.taxRate ?? linked.taxRate ?? 0,
+      taxAmount: item.taxAmount,
+      productName: item.productName || linked.productName || item.product?.name,
+      hsCode: item.hsCode || item.product?.hsCode || linked.hsCode,
+    };
+  });
+
+  const fbrEnabled = extras?.fbrEnabled === true;
+  return {
+    documentTitle: extras?.documentTitle || 'DELIVERY NOTE',
+    documentNumberLabel: extras?.documentNumberLabel || 'Delivery No',
+    invoiceNumber: String(delivery.deliveryNumber || delivery.number || '—'),
+    invoiceDate: delivery.deliveryDate || delivery.date || new Date(),
+    supplier,
+    billTo,
+    items: mapLineItems(rawItems),
+    comments: sanitizeInvoiceNotes(delivery.notes || delivery.comments || ''),
+    fbrInvoiceNumber: fbrEnabled ? extras?.fbrTestingNumber || undefined : undefined,
+    fbrEnabled,
+    logo: company.logo,
+    signature: extras?.signature,
+    generatedAt: new Date(),
+  };
+}
+
+async function prepareSalesTaxDoc(
+  builder: (
+    doc: any,
+    company: CompanyTaxInfo,
+    extras?: SalesTaxExtras
+  ) => SalesTaxInvoiceInput,
+  docData: any,
+  companyInfo?: any,
+  extrasOverride?: SalesTaxExtras
+) {
+  const { branding, company } = await applyBrandingToCompanyInfo(companyInfo || {});
+  const settings = resolveSettings();
+  const input = builder(
+    docData,
+    buildCompanyFromSettings(companyInfo, settings, company),
+    {
+      signature: branding.showSignature
+        ? branding.signatureDataUrl || branding.signature
+        : undefined,
+      fbrEnabled: settings?.fbrEnabled === true,
+      fbrTestingNumber: settings?.fbrTestingNumber || '',
+      ...extrasOverride,
+    }
+  );
+  return generateSalesTaxInvoicePdf(input);
+}
+
+function buildCompanyFromSettings(
+  companyInfo: any,
+  settings: PdfReportSettings | null,
+  brandingCompany: { name?: string; address?: string; phone?: string; logo?: string }
+) {
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const profile = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('userProfile') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const source = profile?.organizationName ? profile : user;
+  const bd = source?.businessDetails || {};
+  const activeCompany = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('activeCompany') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+
+  const fallbackTax =
+    activeCompany?.taxRegistrationNumber ||
+    bd?.taxRegistrationNumber ||
+    bd?.taxId ||
+    companyInfo?.taxId ||
+    '';
+
+  return {
+    name: brandingCompany.name || companyInfo?.name,
+    address: brandingCompany.address || companyInfo?.address,
+    phone:
+      settings?.companyPhone ||
+      brandingCompany.phone ||
+      companyInfo?.phone ||
+      source?.contactNo ||
+      source?.phone ||
+      '',
+    logo: brandingCompany.logo || companyInfo?.logo,
+    strn: settings?.strn || fallbackTax,
+    ntn: settings?.ntn || fallbackTax,
   };
 }
 
@@ -471,54 +704,7 @@ export async function downloadSalesTaxInvoicePDF(
   companyInfo?: any,
   filename?: string
 ): Promise<void> {
-  const { branding, company } = await applyBrandingToCompanyInfo(companyInfo || {});
-  const settings = loadPdfReportSettingsLocal();
-  const user = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('user') || '{}');
-    } catch {
-      return {};
-    }
-  })();
-  const profile = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('userProfile') || '{}');
-    } catch {
-      return {};
-    }
-  })();
-  const source = profile?.organizationName ? profile : user;
-  const bd = source?.businessDetails || {};
-  const activeCompany = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('activeCompany') || '{}');
-    } catch {
-      return {};
-    }
-  })();
-
-  const taxId =
-    activeCompany?.taxRegistrationNumber ||
-    bd?.taxRegistrationNumber ||
-    bd?.taxId ||
-    companyInfo?.taxId ||
-    '';
-
-  const input = buildSalesTaxInvoiceInput(
-    invoice,
-    {
-      name: company.name || companyInfo?.name,
-      address: company.address || companyInfo?.address,
-      phone: company.phone || companyInfo?.phone || source?.contactNo || source?.phone,
-      logo: company.logo || companyInfo?.logo,
-      taxId,
-      strn: taxId,
-      ntn: taxId,
-    },
-    { signature: branding.showSignature ? branding.signatureDataUrl || branding.signature : undefined }
-  );
-
-  const doc = await generateSalesTaxInvoicePdf(input);
+  const doc = await prepareSalesTaxDoc(buildSalesTaxInvoiceInput, invoice, companyInfo);
   const number = invoice.invoiceNumber || 'invoice';
   doc.save(filename || `Sales_Tax_Invoice_${number}.pdf`);
 }
@@ -527,50 +713,42 @@ export async function generateSalesTaxInvoicePDFBlob(
   invoice: any,
   companyInfo?: any
 ): Promise<Blob> {
-  const { branding, company } = await applyBrandingToCompanyInfo(companyInfo || {});
-  const user = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('user') || '{}');
-    } catch {
-      return {};
-    }
-  })();
-  const profile = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('userProfile') || '{}');
-    } catch {
-      return {};
-    }
-  })();
-  const source = profile?.organizationName ? profile : user;
-  const bd = source?.businessDetails || {};
-  const activeCompany = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('activeCompany') || '{}');
-    } catch {
-      return {};
-    }
-  })();
-  const taxId =
-    activeCompany?.taxRegistrationNumber ||
-    bd?.taxRegistrationNumber ||
-    bd?.taxId ||
-    companyInfo?.taxId ||
-    '';
+  const doc = await prepareSalesTaxDoc(buildSalesTaxInvoiceInput, invoice, companyInfo);
+  return doc.output('blob');
+}
 
-  const input = buildSalesTaxInvoiceInput(
-    invoice,
-    {
-      name: company.name || companyInfo?.name,
-      address: company.address || companyInfo?.address,
-      phone: company.phone || companyInfo?.phone || source?.contactNo || source?.phone,
-      logo: company.logo || companyInfo?.logo,
-      taxId,
-      strn: taxId,
-      ntn: taxId,
-    },
-    { signature: branding.showSignature ? branding.signatureDataUrl || branding.signature : undefined }
-  );
-  const doc = await generateSalesTaxInvoicePdf(input);
+export async function downloadSalesTaxOrderPDF(
+  order: any,
+  companyInfo?: any,
+  filename?: string
+): Promise<void> {
+  const doc = await prepareSalesTaxDoc(buildSalesTaxOrderInput, order, companyInfo);
+  const number = order.orderNumber || 'order';
+  doc.save(filename || `Sales_Order_${number}.pdf`);
+}
+
+export async function generateSalesTaxOrderPDFBlob(
+  order: any,
+  companyInfo?: any
+): Promise<Blob> {
+  const doc = await prepareSalesTaxDoc(buildSalesTaxOrderInput, order, companyInfo);
+  return doc.output('blob');
+}
+
+export async function downloadSalesTaxDeliveryPDF(
+  delivery: any,
+  companyInfo?: any,
+  filename?: string
+): Promise<void> {
+  const doc = await prepareSalesTaxDoc(buildSalesTaxDeliveryInput, delivery, companyInfo);
+  const number = delivery.deliveryNumber || 'delivery';
+  doc.save(filename || `Delivery_Note_${number}.pdf`);
+}
+
+export async function generateSalesTaxDeliveryPDFBlob(
+  delivery: any,
+  companyInfo?: any
+): Promise<Blob> {
+  const doc = await prepareSalesTaxDoc(buildSalesTaxDeliveryInput, delivery, companyInfo);
   return doc.output('blob');
 }

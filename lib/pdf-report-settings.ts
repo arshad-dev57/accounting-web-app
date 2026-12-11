@@ -3,10 +3,15 @@
 
 export const PDF_REPORT_SETTINGS_KEY = 'pdf_report_settings';
 
+export const FBR_LOGO_PATH = '/fbr-digital-invoicing.png';
+
 export type PdfReportSettings = {
   id?: string;
   companyName: string;
   companyAddress: string;
+  companyPhone: string;
+  strn: string;
+  ntn: string;
   logo: string;
   signature: string;
   showLogo: boolean;
@@ -14,6 +19,7 @@ export type PdfReportSettings = {
   showCompanyName: boolean;
   showAddress: boolean;
   showPageNumbers: boolean;
+  fbrEnabled: boolean;
   /** classic / modern / minimal = general reports; sales_tax = FBR-style sales invoice */
   layout: 'classic' | 'modern' | 'minimal' | 'sales_tax' | string;
   logoPosition: 'left' | 'center' | 'right' | string;
@@ -21,12 +27,16 @@ export type PdfReportSettings = {
   footerText: string;
   accentColor: string;
   signatureLabel: string;
+  fbrTestingNumber: string;
   updatedAt?: string;
 };
 
 export const DEFAULT_PDF_REPORT_SETTINGS: PdfReportSettings = {
   companyName: '',
   companyAddress: '',
+  companyPhone: '',
+  strn: '',
+  ntn: '',
   logo: '',
   signature: '',
   showLogo: true,
@@ -34,12 +44,14 @@ export const DEFAULT_PDF_REPORT_SETTINGS: PdfReportSettings = {
   showCompanyName: true,
   showAddress: true,
   showPageNumbers: true,
+  fbrEnabled: false,
   layout: 'classic',
   logoPosition: 'left',
   headerSubtitle: '',
   footerText: 'Confidential - For Internal Use Only',
   accentColor: '#014582',
   signatureLabel: 'Authorized Signature',
+  fbrTestingNumber: '',
 };
 
 export function normalizePdfReportSettings(
@@ -67,6 +79,9 @@ export function normalizePdfReportSettings(
     id: src.id ? String(src.id) : undefined,
     companyName: String(src.companyName ?? ''),
     companyAddress: String(src.companyAddress ?? ''),
+    companyPhone: String(src.companyPhone ?? ''),
+    strn: String(src.strn ?? ''),
+    ntn: String(src.ntn ?? ''),
     logo: String(src.logo ?? ''),
     signature: String(src.signature ?? ''),
     showLogo: src.showLogo !== false,
@@ -74,6 +89,7 @@ export function normalizePdfReportSettings(
     showCompanyName: src.showCompanyName !== false,
     showAddress: src.showAddress !== false,
     showPageNumbers: src.showPageNumbers !== false,
+    fbrEnabled: src.fbrEnabled === true,
     layout: layouts.includes(layout) ? layout : 'classic',
     logoPosition: positions.includes(logoPosition) ? logoPosition : 'left',
     headerSubtitle: String(src.headerSubtitle ?? ''),
@@ -84,6 +100,7 @@ export function normalizePdfReportSettings(
     signatureLabel:
       String(src.signatureLabel || '').trim() ||
       DEFAULT_PDF_REPORT_SETTINGS.signatureLabel,
+    fbrTestingNumber: String(src.fbrTestingNumber ?? ''),
     updatedAt: src.updatedAt ? String(src.updatedAt) : undefined,
   };
 }
@@ -132,8 +149,11 @@ export function suggestFromUserProfile(): Partial<PdfReportSettings> {
     return {
       companyName: user?.organizationName || '',
       companyAddress: user?.address || '',
+      companyPhone: user?.contactNo || user?.phone || '',
       logo: bd?.logo || '',
       signature: bd?.signature || '',
+      strn: bd?.strn || bd?.taxRegistrationNumber || '',
+      ntn: bd?.ntn || bd?.taxId || '',
     };
   } catch {
     return {};

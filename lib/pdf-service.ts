@@ -101,6 +101,139 @@ export class PDFService {
     await this.downloadPDF(pdfData, filename);
   }
 
+  static async downloadSalesOrderPDF(orderData: any, companyInfo?: any, filename?: string): Promise<void> {
+    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
+    const number = orderData.orderNumber || 'order';
+    if (this.getSelectedInvoiceLayout() === 'sales_tax') {
+      const { downloadSalesTaxOrderPDF } = require('./pdf-sales-tax-invoice');
+      await downloadSalesTaxOrderPDF(
+        orderData,
+        finalCompanyInfo,
+        filename || `Sales_Order_${number}.pdf`
+      );
+      return;
+    }
+    const { createSalesOrderPDFData } = require('./pdf-generator');
+    const pdfData = createSalesOrderPDFData(orderData, finalCompanyInfo);
+    await this.downloadPDF(pdfData, filename || `Sales_Order_${number}.pdf`);
+  }
+
+  static async generateSalesOrderPDFBlob(orderData: any, companyInfo?: any): Promise<Blob> {
+    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
+    if (this.getSelectedInvoiceLayout() === 'sales_tax') {
+      const { generateSalesTaxOrderPDFBlob } = require('./pdf-sales-tax-invoice');
+      return generateSalesTaxOrderPDFBlob(orderData, finalCompanyInfo);
+    }
+    const { createSalesOrderPDFData } = require('./pdf-generator');
+    const pdfData = createSalesOrderPDFData(orderData, finalCompanyInfo);
+    return this.generatePDFBlob(pdfData);
+  }
+
+  static async downloadDeliveryPDF(deliveryData: any, companyInfo?: any, filename?: string): Promise<void> {
+    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
+    const number = deliveryData.deliveryNumber || 'delivery';
+    if (this.getSelectedInvoiceLayout() === 'sales_tax') {
+      const { downloadSalesTaxDeliveryPDF } = require('./pdf-sales-tax-invoice');
+      await downloadSalesTaxDeliveryPDF(
+        deliveryData,
+        finalCompanyInfo,
+        filename || `Delivery_Note_${number}.pdf`
+      );
+      return;
+    }
+    // Fallback classic: reuse sales-order style mapping for delivery payload
+    const { createSalesOrderPDFData } = require('./pdf-generator');
+    const pdfData = createSalesOrderPDFData(
+      {
+        ...deliveryData,
+        orderNumber: deliveryData.deliveryNumber,
+        orderDate: deliveryData.deliveryDate,
+        items: (deliveryData.items || []).map((item: any) => ({
+          ...item,
+          quantity: item.deliveredQuantity ?? item.quantity,
+          unitPrice: item.unitPrice || 0,
+          lineTotal: item.lineTotal || 0,
+        })),
+      },
+      finalCompanyInfo
+    );
+    pdfData.metadata.documentType = 'Delivery Note';
+    await this.downloadPDF(pdfData, filename || `Delivery_Note_${number}.pdf`);
+  }
+
+  static async generateDeliveryPDFBlob(deliveryData: any, companyInfo?: any): Promise<Blob> {
+    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
+    if (this.getSelectedInvoiceLayout() === 'sales_tax') {
+      const { generateSalesTaxDeliveryPDFBlob } = require('./pdf-sales-tax-invoice');
+      return generateSalesTaxDeliveryPDFBlob(deliveryData, finalCompanyInfo);
+    }
+    const { createSalesOrderPDFData } = require('./pdf-generator');
+    const pdfData = createSalesOrderPDFData(
+      {
+        ...deliveryData,
+        orderNumber: deliveryData.deliveryNumber,
+        orderDate: deliveryData.deliveryDate,
+        items: (deliveryData.items || []).map((item: any) => ({
+          ...item,
+          quantity: item.deliveredQuantity ?? item.quantity,
+          unitPrice: item.unitPrice || 0,
+          lineTotal: item.lineTotal || 0,
+        })),
+      },
+      finalCompanyInfo
+    );
+    pdfData.metadata.documentType = 'Delivery Note';
+    return this.generatePDFBlob(pdfData);
+  }
+
+  static async printDeliveryPDF(deliveryData: any, companyInfo?: any): Promise<void> {
+    const blob = await this.generateDeliveryPDFBlob(deliveryData, companyInfo);
+    await this.printPdfBlob(blob);
+  }
+
+  /** Open a PDF blob in a new tab and trigger print. */
+  static async printPdfBlob(blob: Blob): Promise<void> {
+    const url = URL.createObjectURL(blob);
+    const win = window.open(url, '_blank');
+    if (!win) {
+      URL.revokeObjectURL(url);
+      throw new Error('Pop-up blocked. Allow pop-ups to print.');
+    }
+    const cleanup = () => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* ignore */
+      }
+    };
+    const triggerPrint = () => {
+      try {
+        win.focus();
+        win.print();
+      } catch (e) {
+        console.error('Print failed:', e);
+      }
+    };
+    win.addEventListener?.('load', () => setTimeout(triggerPrint, 250));
+    setTimeout(triggerPrint, 800);
+    setTimeout(cleanup, 60_000);
+  }
+
+  static async printSalesOrderPDF(orderData: any, companyInfo?: any): Promise<void> {
+    const blob = await this.generateSalesOrderPDFBlob(orderData, companyInfo);
+    await this.printPdfBlob(blob);
+  }
+
+  static async printGoodsReceivingPDF(grnData: any, companyInfo?: any): Promise<void> {
+    const blob = await this.generateGoodsReceivingPDFBlob(grnData, companyInfo);
+    await this.printPdfBlob(blob);
+  }
+
+  static async printPurchaseOrderPDF(orderData: any, companyInfo?: any): Promise<void> {
+    const blob = await this.generatePurchaseOrderPDFBlob(orderData, companyInfo);
+    await this.printPdfBlob(blob);
+  }
+
   static async downloadInvoicePDF(invoiceData: any, companyInfo?: any, filename?: string): Promise<void> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
     const number = invoiceData.invoiceNumber || 'invoice';
@@ -159,6 +292,12 @@ export class PDFService {
     const { createInvoicePDFData } = require('./pdf-generator');
     const pdfData = createInvoicePDFData(invoiceData, finalCompanyInfo);
     return this.generatePDFBlob(pdfData);
+  }
+
+  /** Open invoice PDF in a new tab and trigger the browser print dialog. */
+  static async printInvoicePDF(invoiceData: any, companyInfo?: any): Promise<void> {
+    const blob = await this.generateInvoicePDFBlob(invoiceData, companyInfo);
+    await this.printPdfBlob(blob);
   }
 
   /** Layout chosen in Settings → PDF Reports (classic / modern / minimal / sales_tax). */
