@@ -6,6 +6,9 @@ export interface QuotationItem {
   productId: string;
   productName: string;
   sku: string;
+  itemTag?: string;
+  description?: string;
+  unit?: string;
   quantity: number;
   unitPrice: number;
   discount: number;
@@ -40,6 +43,17 @@ export interface Quotation {
   grandTotal: number;
   notes?: string;
   termsConditions?: string;
+  /** Letter-style fields */
+  referenceNo?: string;
+  attentionOf?: string;
+  subject?: string;
+  openingText?: string;
+  validityText?: string;
+  deliveryTerms?: string;
+  advanceTerms?: string;
+  exclusions?: string;
+  warranty?: string;
+  gstNote?: string;
   sentAt?: string;
   acceptedAt?: string;
   rejectedAt?: string;
@@ -78,6 +92,9 @@ export interface QuotationLineDraft {
   productId: string;
   productName: string;
   sku: string;
+  itemTag?: string;
+  description?: string;
+  unit?: string;
   quantity: number;
   unitPrice: number;
   discount: number;

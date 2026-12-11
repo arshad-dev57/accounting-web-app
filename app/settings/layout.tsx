@@ -19,6 +19,7 @@ import {
   HardDrive,
   FileText,
   Palette,
+  ScrollText,
 } from 'lucide-react';
 import { CollapsibleSidebar } from '../../components/CollapsibleSidebar';
 import { ModuleChrome } from '../../components/ModuleChrome';
@@ -37,11 +38,13 @@ const ICON_MAP: Record<SettingsNavItem['iconKey'], React.ReactNode> = {
   fields: <SlidersHorizontal className="w-4 h-4" />,
   backup: <HardDrive className="w-4 h-4" />,
   pdf: <FileText className="w-4 h-4" />,
+  quotation: <ScrollText className="w-4 h-4" />,
 };
 
 const NO_SAVE_PATHS = new Set([
   '/settings/backup-restore',
   '/settings/pdf-reports',
+  '/settings/quotation-design',
   '/settings/currency',
   '/settings/themes',
 ]);

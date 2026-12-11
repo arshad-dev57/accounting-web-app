@@ -6,12 +6,16 @@ import { useState, useCallback, useEffect } from 'react';
 import { 
   Plus, Search, RefreshCw, FileText, Clock, 
   CheckCircle, Loader2, X, ChevronDown, Eye, Trash2, Ban, ShoppingCart, Edit3, Send, Download,
-  ArrowLeft, CheckSquare, Square, Users, Package, AlertCircle, CheckCircle2
+  ArrowLeft, CheckSquare, Square, Users, Package, AlertCircle, CheckCircle2, Printer
 } from 'lucide-react';
 import { Quotation, Customer, Product, QuotationLineDraft } from '@/lib/types/quotation';
 import PDFService from '@/lib/pdf-service';
 import TaxRateSelect from '@/components/TaxRateSelect';
 import { tradingService, type ResolvedSellPrice } from '@/lib/trading-service';
+import {
+  DEFAULT_QUOTATION_SETTINGS,
+  loadQuotationSettingsLocal,
+} from '@/lib/quotation-settings';
 
 const STATUS_COLORS: Record<string, string> = {
   Draft: 'bg-gray-100 text-gray-700 border-gray-200',
@@ -247,22 +251,58 @@ export function QuotationsPage() {
     }
   };
 
+  const loadQuotationForPdf = async (quotation: Quotation): Promise<Quotation> => {
+    if (quotation.items?.length) return quotation;
+    const token = localStorage.getItem('auth_token');
+    const headers: HeadersInit = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const response = await fetch(`/api/quotations/${quotation.id}`, { headers });
+    const result = await response.json();
+    if (result?.success && result.data) return result.data;
+    return quotation;
+  };
+
   const handleDownloadPDF = async (quotation: Quotation) => {
     setActionLoading(`pdf-${quotation.id}`);
     try {
-      let data: Quotation = quotation;
-      if (!data.items?.length) {
-        const token = localStorage.getItem('auth_token');
-        const headers: HeadersInit = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-        const response = await fetch(`/api/quotations/${quotation.id}`, { headers });
-        const result = await response.json();
-        if (result?.success && result.data) data = result.data;
-      }
+      const data = await loadQuotationForPdf(quotation);
       await PDFService.downloadQuotationPDF(data, undefined, `Quotation_${data.quotationNumber}.pdf`);
     } catch (error: any) {
       console.error('Failed to download quotation:', error);
       showToast('error', error.message || 'Failed to download quotation PDF');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handlePrintPDF = async (quotation: Quotation) => {
+    setActionLoading(`print-${quotation.id}`);
+    try {
+      const data = await loadQuotationForPdf(quotation);
+      await PDFService.printQuotationPDF(data);
+    } catch (error: any) {
+      console.error('Failed to print quotation:', error);
+      showToast('error', error.message || 'Failed to print quotation');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const canEditQuotation = (q: Quotation) =>
+    !['Converted', 'Cancelled', 'Rejected', 'Expired'].includes(q.status);
+
+  const handleEditQuotation = async (quotation: Quotation) => {
+    setActionLoading(`edit-${quotation.id}`);
+    try {
+      let data = quotation;
+      if (!data.items?.length || data.attentionOf === undefined) {
+        data = await loadQuotationForPdf(quotation);
+      }
+      setEditingQuotation(data);
+      setViewMode('create');
+    } catch (error: any) {
+      console.error('Failed to open quotation for edit:', error);
+      showToast('error', error.message || 'Failed to load quotation for edit');
     } finally {
       setActionLoading(null);
     }
@@ -450,6 +490,24 @@ export function QuotationsPage() {
                             >
                               <Download className="w-4 h-4" />
                             </button>
+                            <button
+                              onClick={() => handlePrintPDF(quotation)}
+                              disabled={actionLoading === `print-${quotation.id}`}
+                              className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all disabled:opacity-50"
+                              title="Print Quotation"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            {canEditQuotation(quotation) && (
+                              <button
+                                onClick={() => handleEditQuotation(quotation)}
+                                disabled={actionLoading === `edit-${quotation.id}`}
+                                className="p-1.5 text-gray-500 hover:text-[#014582] hover:bg-blue-50 rounded-lg transition-all disabled:opacity-50"
+                                title="Edit Quotation"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                            )}
 
                             {/* Quick Action: Approve */}
                             {(quotation.status === 'Draft' || quotation.status === 'Pending Approval' || quotation.status === 'Sent') && (
@@ -528,18 +586,25 @@ export function QuotationsPage() {
           onSend={() => handleUpdateStatus(selectedQuotation.id, 'Sent', 'Quotation marked as Sent to customer')}
           onCancel={() => handleUpdateStatus(selectedQuotation.id, 'Cancelled', 'Quotation cancelled')}
           onDownload={() => handleDownloadPDF(selectedQuotation)}
+          onPrint={() => handlePrintPDF(selectedQuotation)}
+          onEdit={() => handleEditQuotation(selectedQuotation)}
+          canEdit={canEditQuotation(selectedQuotation)}
           onDelete={() => handleDeleteQuotation(selectedQuotation.id)}
           actionLoading={actionLoading}
         />
       )}
 
-      {/* VIEW 3: FULL PAGE CREATE QUOTATION FORM */}
+      {/* VIEW 3: FULL PAGE CREATE / EDIT QUOTATION FORM */}
       {viewMode === 'create' && (
         <FullPageCreateQuotation
           editingQuotation={editingQuotation}
-          onBack={() => setViewMode('list')}
+          onBack={() => {
+            setEditingQuotation(null);
+            setViewMode('list');
+          }}
           onSuccess={(msg) => {
-            showToast('success', msg || 'Quotation created successfully');
+            showToast('success', msg || 'Quotation saved successfully');
+            setEditingQuotation(null);
             setViewMode('list');
             fetchQuotations();
           }}
@@ -565,6 +630,9 @@ function FullPageQuotationDetail({
   onSend,
   onCancel,
   onDownload,
+  onPrint,
+  onEdit,
+  canEdit,
   onDelete,
   actionLoading,
 }: {
@@ -575,6 +643,9 @@ function FullPageQuotationDetail({
   onSend: () => void;
   onCancel: () => void;
   onDownload: () => void;
+  onPrint: () => void;
+  onEdit: () => void;
+  canEdit: boolean;
   onDelete: () => void;
   actionLoading: string | null;
 }) {
@@ -628,12 +699,28 @@ function FullPageQuotationDetail({
         {/* Primary Action Buttons */}
         <div className="flex flex-wrap items-center gap-3">
           <button
+            onClick={onPrint}
+            disabled={actionLoading === `print-${quotation.id}`}
+            className="px-4 py-2 bg-white text-[#014582] hover:bg-white/90 rounded-lg text-sm font-bold transition-all flex items-center gap-2 disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4" /> Print
+          </button>
+          <button
             onClick={onDownload}
             disabled={actionLoading === `pdf-${quotation.id}`}
             className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg text-sm font-medium transition-all flex items-center gap-2 disabled:opacity-50"
           >
             <Download className="w-4 h-4" /> Download PDF
           </button>
+          {canEdit && (
+            <button
+              onClick={onEdit}
+              disabled={actionLoading === `edit-${quotation.id}`}
+              className="px-4 py-2 bg-amber-400 hover:bg-amber-500 text-amber-950 rounded-lg text-sm font-bold transition-all flex items-center gap-2 disabled:opacity-50"
+            >
+              <Edit3 className="w-4 h-4" /> Edit
+            </button>
+          )}
 
           {canApprove && (
             <button
@@ -724,16 +811,39 @@ function FullPageQuotationDetail({
           </div>
         </div>
 
+        {(quotation.referenceNo || quotation.attentionOf || quotation.subject) && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-white p-4 rounded-xl border border-gray-100">
+            {quotation.referenceNo && (
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Ref</p>
+                <p className="text-sm font-semibold text-gray-800">{quotation.referenceNo}</p>
+              </div>
+            )}
+            {quotation.attentionOf && (
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase mb-1">FAO</p>
+                <p className="text-sm font-semibold text-gray-800">{quotation.attentionOf}</p>
+              </div>
+            )}
+            {quotation.subject && (
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Subject</p>
+                <p className="text-sm font-semibold text-gray-800">{quotation.subject}</p>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Product Items Table */}
         <div>
           <h3 className="text-lg font-bold text-gray-800 mb-3 flex items-center gap-2">
             <Package className="w-5 h-5 text-[#014582]" /> Quotation Items ({quotation.items?.length || 0})
           </h3>
-          <div className="border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-            <table className="w-full text-sm">
+          <div className="border border-gray-200 rounded-xl overflow-x-auto shadow-sm">
+            <table className="w-full text-sm min-w-[800px]">
               <thead className="bg-gray-100 border-b border-gray-200">
                 <tr>
-                  {['#', 'Product Name', 'SKU', 'Qty', 'Unit Price', 'Disc %', 'Tax %', 'Line Total'].map((h) => (
+                  {['#', 'Fan Tag', 'Description', 'Unit', 'Qty', 'Rate', 'Disc %', 'Tax %', 'Amount'].map((h) => (
                     <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">{h}</th>
                   ))}
                 </tr>
@@ -742,8 +852,11 @@ function FullPageQuotationDetail({
                 {quotation.items?.map((item, index) => (
                   <tr key={index} className="hover:bg-gray-50">
                     <td className="px-4 py-3 text-gray-400 font-mono text-xs">{index + 1}</td>
-                    <td className="px-4 py-3 font-semibold text-gray-800">{item.productName}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{item.sku || '-'}</td>
+                    <td className="px-4 py-3 text-gray-700">{item.itemTag || '—'}</td>
+                    <td className="px-4 py-3 font-semibold text-gray-800 whitespace-pre-wrap">
+                      {item.description || item.productName}
+                    </td>
+                    <td className="px-4 py-3 text-gray-600">{item.unit || 'Pcs'}</td>
                     <td className="px-4 py-3 text-gray-700 font-medium">{item.quantity}</td>
                     <td className="px-4 py-3 text-gray-700">{formatCurrency(item.unitPrice)}</td>
                     <td className="px-4 py-3 text-gray-600">{item.discount || 0}%</td>
@@ -778,21 +891,31 @@ function FullPageQuotationDetail({
           </div>
         </div>
 
-        {/* Notes & Terms */}
-        {(quotation.notes || quotation.termsConditions) && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-gray-200 pt-6">
-            {quotation.notes && (
-              <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                <p className="text-xs font-bold text-gray-500 uppercase mb-1">Notes</p>
-                <p className="text-sm text-gray-700 whitespace-pre-wrap">{quotation.notes}</p>
-              </div>
-            )}
-            {quotation.termsConditions && (
-              <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                <p className="text-xs font-bold text-gray-500 uppercase mb-1">Terms & Conditions</p>
-                <p className="text-sm text-gray-700 whitespace-pre-wrap">{quotation.termsConditions}</p>
-              </div>
-            )}
+        {/* Letter terms */}
+        {(quotation.notes ||
+          quotation.validityText ||
+          quotation.deliveryTerms ||
+          quotation.advanceTerms ||
+          quotation.exclusions ||
+          quotation.warranty ||
+          quotation.termsConditions) && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-gray-200 pt-6">
+            {[
+              ['Note', quotation.notes],
+              ['Validity', quotation.validityText],
+              ['Delivery', quotation.deliveryTerms],
+              ['Advance', quotation.advanceTerms],
+              ['Exclusions', quotation.exclusions],
+              ['Warrantee', quotation.warranty],
+              ['Terms & Conditions', quotation.termsConditions],
+            ]
+              .filter(([, v]) => v)
+              .map(([label, value]) => (
+                <div key={String(label)} className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                  <p className="text-xs font-bold text-gray-500 uppercase mb-1">{label}</p>
+                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{value}</p>
+                </div>
+              ))}
           </div>
         )}
       </div>
@@ -841,6 +964,93 @@ function FullPageCreateQuotation({
   const [notes, setNotes] = useState('');
   const [termsConditions, setTermsConditions] = useState('');
   const [initialStatus, setInitialStatus] = useState<'Draft' | 'Pending Approval' | 'Approved'>('Draft');
+
+  // Letter-style fields (print layout)
+  const [referenceNo, setReferenceNo] = useState('');
+  const [attentionOf, setAttentionOf] = useState('');
+  const [subject, setSubject] = useState('Quotation');
+  const [openingText, setOpeningText] = useState(DEFAULT_QUOTATION_SETTINGS.openingTextDefault);
+  const [validityText, setValidityText] = useState(DEFAULT_QUOTATION_SETTINGS.validityDefault);
+  const [deliveryTerms, setDeliveryTerms] = useState(DEFAULT_QUOTATION_SETTINGS.deliveryDefault);
+  const [advanceTerms, setAdvanceTerms] = useState(DEFAULT_QUOTATION_SETTINGS.advanceDefault);
+  const [exclusions, setExclusions] = useState(DEFAULT_QUOTATION_SETTINGS.exclusionsDefault);
+  const [warranty, setWarranty] = useState(DEFAULT_QUOTATION_SETTINGS.warrantyDefault);
+  const [gstNote, setGstNote] = useState(DEFAULT_QUOTATION_SETTINGS.gstNote);
+
+  useEffect(() => {
+    if (editingQuotation) return;
+    const qDefaults = loadQuotationSettingsLocal();
+    if (!qDefaults) return;
+    if (qDefaults.openingTextDefault) setOpeningText(qDefaults.openingTextDefault);
+    if (qDefaults.validityDefault) setValidityText(qDefaults.validityDefault);
+    if (qDefaults.deliveryDefault) setDeliveryTerms(qDefaults.deliveryDefault);
+    if (qDefaults.advanceDefault) setAdvanceTerms(qDefaults.advanceDefault);
+    if (qDefaults.exclusionsDefault) setExclusions(qDefaults.exclusionsDefault);
+    if (qDefaults.warrantyDefault) setWarranty(qDefaults.warrantyDefault);
+    if (qDefaults.gstNote) setGstNote(qDefaults.gstNote);
+  }, [editingQuotation]);
+
+  // Prefill form when editing an existing quotation
+  useEffect(() => {
+    if (!editingQuotation) return;
+    const q = editingQuotation;
+    setSelectedCustomers([
+      {
+        id: q.customerId,
+        name: q.customerName,
+        email: q.customerEmail || '',
+        phone: q.customerPhone || '',
+        company: q.customerCompany || '',
+      },
+    ]);
+    setQuotationDate(
+      q.quotationDate
+        ? new Date(q.quotationDate).toISOString().split('T')[0]
+        : new Date().toISOString().split('T')[0]
+    );
+    setValidUntil(
+      q.validUntil
+        ? new Date(q.validUntil).toISOString().split('T')[0]
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+    );
+    setSalesPerson(q.salesPerson || '');
+    setNotes(q.notes || '');
+    setTermsConditions(q.termsConditions || '');
+    setReferenceNo(q.referenceNo || '');
+    setAttentionOf(q.attentionOf || '');
+    setSubject(q.subject || 'Quotation');
+    setOpeningText(q.openingText || DEFAULT_QUOTATION_SETTINGS.openingTextDefault);
+    setValidityText(q.validityText || DEFAULT_QUOTATION_SETTINGS.validityDefault);
+    setDeliveryTerms(q.deliveryTerms || DEFAULT_QUOTATION_SETTINGS.deliveryDefault);
+    setAdvanceTerms(q.advanceTerms || DEFAULT_QUOTATION_SETTINGS.advanceDefault);
+    setExclusions(q.exclusions || DEFAULT_QUOTATION_SETTINGS.exclusionsDefault);
+    setWarranty(q.warranty || DEFAULT_QUOTATION_SETTINGS.warrantyDefault);
+    setGstNote(q.gstNote || DEFAULT_QUOTATION_SETTINGS.gstNote);
+    if (
+      q.status === 'Draft' ||
+      q.status === 'Pending Approval' ||
+      q.status === 'Approved'
+    ) {
+      setInitialStatus(q.status);
+    }
+    setLineDrafts(
+      (q.items || []).map((item) => ({
+        productId: item.productId,
+        productName: item.productName,
+        sku: item.sku,
+        itemTag: item.itemTag || '',
+        description: item.description || item.productName || '',
+        unit: item.unit || 'Pcs',
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        discount: item.discount || 0,
+        taxRate: item.taxRate || 0,
+        unitName: item.unit || 'Pcs',
+        manualPriceOverride: true,
+        pricingSource: 'MANUAL',
+      }))
+    );
+  }, [editingQuotation]);
 
   const primaryCustomerId = selectedCustomers.length === 1 ? selectedCustomers[0].id : selectedCustomers[0]?.id || null;
 
@@ -1022,9 +1232,14 @@ function FullPageCreateQuotation({
   // Customer Toggle (Select & Deselect) — re-resolve line prices for preview customer
   const toggleCustomer = async (customer: Customer) => {
     const isSelected = selectedCustomers.some((c) => c.id === customer.id);
-    const nextCustomers = isSelected
-      ? selectedCustomers.filter((c) => c.id !== customer.id)
-      : [...selectedCustomers, customer];
+    let nextCustomers: Customer[];
+    if (isEditMode) {
+      nextCustomers = isSelected ? [] : [customer];
+    } else {
+      nextCustomers = isSelected
+        ? selectedCustomers.filter((c) => c.id !== customer.id)
+        : [...selectedCustomers, customer];
+    }
     setSelectedCustomers(nextCustomers);
 
     const previewId = nextCustomers[0]?.id || null;
@@ -1076,6 +1291,9 @@ function FullPageCreateQuotation({
       productId: pId,
       productName: product.name,
       sku: product.sku || '',
+      itemTag: '',
+      description: product.name || '',
+      unit: product.stockUnitName || 'Pcs',
       quantity: 1,
       unitPrice: product.sellingPrice || 0,
       discount: 0,
@@ -1103,10 +1321,10 @@ function FullPageCreateQuotation({
   const handleUpdateLine = async (
     index: number,
     field: keyof QuotationLineDraft,
-    value: number
+    value: number | string | boolean
   ) => {
     const updated = [...lineDrafts];
-    const current = { ...updated[index], [field]: value };
+    const current = { ...updated[index], [field]: value } as QuotationLineDraft;
 
     if (field === 'unitPrice') {
       current.manualPriceOverride = true;
@@ -1114,6 +1332,10 @@ function FullPageCreateQuotation({
       updated[index] = current;
       setLineDrafts(updated);
       return;
+    }
+
+    if (field === 'unit' && typeof value === 'string') {
+      current.unitName = value;
     }
 
     updated[index] = current;
@@ -1153,10 +1375,14 @@ function FullPageCreateQuotation({
     }
   };
 
-  // Submit Handler: Supports creating multiple quotations for multiple selected customers
+  // Submit Handler: create (multi-customer) or update (single edit)
   const handleSubmit = async () => {
     if (selectedCustomers.length === 0) {
       alert('Please select at least one customer from the list.');
+      return;
+    }
+    if (editingQuotation && selectedCustomers.length > 1) {
+      alert('When editing, select exactly one customer.');
       return;
     }
     if (lineDrafts.length === 0) {
@@ -1182,52 +1408,93 @@ function FullPageCreateQuotation({
       const headers: HeadersInit = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const payload = {
-        customers: selectedCustomers.map((c) => ({
-          id: c.id,
-          name: c.name,
-          email: c.email || '',
-          phone: c.phone || '',
-          company: c.company || '',
-        })),
+      const itemsPayload = lineDrafts.map((line) => ({
+        productId: line.productId,
+        productName: line.productName,
+        sku: line.sku,
+        itemTag: line.itemTag || '',
+        description: line.description || line.productName || '',
+        unit: line.unit || line.unitName || 'Pcs',
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        discount: line.discount,
+        taxRate: line.taxRate,
+        manualPriceOverride: !!line.manualPriceOverride,
+        priceSource: line.manualPriceOverride ? 'MANUAL' : line.pricingSource,
+      }));
+
+      const letterPayload = {
+        notes: notes || null,
+        termsConditions: termsConditions || null,
+        referenceNo: referenceNo || '',
+        attentionOf: attentionOf || '',
+        subject: subject?.trim() || 'Quotation',
+        openingText: openingText || '',
+        validityText: validityText || '',
+        deliveryTerms: deliveryTerms || '',
+        advanceTerms: advanceTerms || '',
+        exclusions: exclusions || '',
+        warranty: warranty || '',
+        gstNote: gstNote || '',
+        status: initialStatus,
         quotationDate,
         validUntil,
         salesPerson: salesPerson || null,
-        items: lineDrafts.map((line) => ({
-          productId: line.productId,
-          productName: line.productName,
-          sku: line.sku,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
-          discount: line.discount,
-          taxRate: line.taxRate,
-          manualPriceOverride: !!line.manualPriceOverride,
-          priceSource: line.manualPriceOverride ? 'MANUAL' : line.pricingSource,
-        })),
-        notes: notes || null,
-        termsConditions: termsConditions || null,
-        status: initialStatus,
+        items: itemsPayload,
       };
 
-      const response = await fetch('/api/quotations', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
+      let response: Response;
+      if (editingQuotation?.id) {
+        const cust = selectedCustomers[0];
+        response = await fetch(`/api/quotations/${editingQuotation.id}`, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            ...letterPayload,
+            customerId: cust.id,
+            customerName: cust.name,
+            customerEmail: cust.email || '',
+            customerPhone: cust.phone || '',
+            customerCompany: cust.company || '',
+          }),
+        });
+      } else {
+        response = await fetch('/api/quotations', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            ...letterPayload,
+            customers: selectedCustomers.map((c) => ({
+              id: c.id,
+              name: c.name,
+              email: c.email || '',
+              phone: c.phone || '',
+              company: c.company || '',
+            })),
+          }),
+        });
+      }
 
       const result = await response.json();
       if (result.success) {
-        onSuccess(result.message || `${selectedCustomers.length} Quotation(s) created successfully!`);
+        onSuccess(
+          result.message ||
+            (editingQuotation
+              ? 'Quotation updated successfully!'
+              : `${selectedCustomers.length} Quotation(s) created successfully!`)
+        );
       } else {
-        alert(result.message || 'Failed to create quotation(s)');
+        alert(result.message || (editingQuotation ? 'Failed to update quotation' : 'Failed to create quotation(s)'));
       }
     } catch (error) {
-      console.error('Error creating quotation:', error);
-      alert('Failed to create quotation');
+      console.error(editingQuotation ? 'Error updating quotation:' : 'Error creating quotation:', error);
+      alert(editingQuotation ? 'Failed to update quotation' : 'Failed to create quotation');
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const isEditMode = !!editingQuotation?.id;
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden space-y-8 p-8">
@@ -1238,8 +1505,14 @@ function FullPageCreateQuotation({
             <ArrowLeft className="w-5 h-5" /> Back to List
           </button>
           <div>
-            <h1 className="text-2xl font-bold text-gray-800">Create Sales Quotation</h1>
-            <p className="text-sm text-gray-500">Configure customer selection, product items, and approval status in page view.</p>
+            <h1 className="text-2xl font-bold text-gray-800">
+              {isEditMode ? `Edit Quotation ${editingQuotation?.quotationNumber || ''}` : 'Create Sales Quotation'}
+            </h1>
+            <p className="text-sm text-gray-500">
+              {isEditMode
+                ? 'Update letter details, line items, and terms — then save. Print from the list or detail when ready.'
+                : 'Configure customer selection, product items, and letter details. Print from list/detail when ready.'}
+            </p>
           </div>
         </div>
 
@@ -1254,10 +1527,16 @@ function FullPageCreateQuotation({
           >
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
+            ) : isEditMode ? (
+              <CheckCircle className="w-4 h-4" />
             ) : (
               <Plus className="w-4 h-4" />
             )}
-            {selectedCustomers.length > 1 ? `Create ${selectedCustomers.length} Quotations` : 'Create Quotation'}
+            {isEditMode
+              ? 'Save Changes'
+              : selectedCustomers.length > 1
+                ? `Create ${selectedCustomers.length} Quotations`
+                : 'Create Quotation'}
           </button>
         </div>
       </div>
@@ -1270,8 +1549,14 @@ function FullPageCreateQuotation({
               <Users className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-gray-800">Step 1: Customer Selection List</h2>
-              <p className="text-xs text-gray-500">Select or deselect customers. Creating will generate a separate quotation for each selected customer!</p>
+              <h2 className="text-lg font-bold text-gray-800">
+                {isEditMode ? 'Step 1: Customer' : 'Step 1: Customer Selection List'}
+              </h2>
+              <p className="text-xs text-gray-500">
+                {isEditMode
+                  ? 'Editing keeps a single customer on this quotation.'
+                  : 'Select or deselect customers. Creating will generate a separate quotation for each selected customer!'}
+              </p>
             </div>
           </div>
           <span className="px-3 py-1 bg-[#014582]/10 text-[#014582] font-bold text-xs rounded-full">
@@ -1496,17 +1781,19 @@ function FullPageCreateQuotation({
                 <p>{pricingBanner}</p>
               </div>
             )}
-            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-              <table className="w-full text-sm">
+            <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto shadow-sm">
+              <table className="w-full text-sm min-w-[960px]">
                 <thead className="bg-gray-100 border-b border-gray-200">
                   <tr>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-600">Product</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 w-24">Qty</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 w-32">Unit Price</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 w-24">Disc %</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 w-32">Tax Rate</th>
-                    <th className="px-4 py-2.5 text-right text-xs font-semibold text-gray-600">Line Total</th>
-                    <th className="px-4 py-2.5 text-center text-xs font-semibold text-gray-600 w-12">Action</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 w-28">Fan Tag</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 min-w-[200px]">Item Description / Type</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 w-20">Unit</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 w-20">Qty</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 w-28">Rate</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 w-20">Disc %</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 w-28">Tax</th>
+                    <th className="px-3 py-2.5 text-right text-xs font-semibold text-gray-600">Amount</th>
+                    <th className="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 w-12">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -1516,32 +1803,38 @@ function FullPageCreateQuotation({
                     const lineTaxable = lineSub - lineDisc;
                     const lineTax = lineTaxable * (line.taxRate / 100);
                     const lineTot = lineTaxable + lineTax;
-                    const sourceLabel =
-                      line.pricingSource === 'CUSTOMER_NEGOTIATED'
-                        ? 'Negotiated'
-                        : line.pricingSource === 'PRICE_LIST'
-                          ? 'Price list'
-                          : line.pricingSource === 'MANUAL'
-                            ? 'Manual override'
-                            : 'List / selling';
 
                     return (
-                      <tr key={index} className="hover:bg-gray-50/50">
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-gray-800">{line.productName}</p>
-                          <p className="text-xs font-mono text-gray-400">SKU: {line.sku}</p>
-                          <p className="text-[10px] text-emerald-700 font-medium mt-0.5">
-                            {sourceLabel}
-                            {line.listPrice != null && line.pricingSource === 'CUSTOMER_NEGOTIATED'
-                              ? ` · list ${formatCurrency(Number(line.listPrice), line.currencyCode)}`
-                              : ''}
-                            {line.unitName ? ` · ${line.unitName}` : ''}
-                          </p>
-                          {line.pricingWarnings?.[0] && (
-                            <p className="text-[10px] text-amber-700 mt-0.5">{line.pricingWarnings[0]}</p>
-                          )}
+                      <tr key={index} className="hover:bg-gray-50/50 align-top">
+                        <td className="px-3 py-3">
+                          <input
+                            type="text"
+                            value={line.itemTag || ''}
+                            placeholder="e.g. Boiler Room"
+                            onChange={(e) => handleUpdateLine(index, 'itemTag', e.target.value)}
+                            className="w-full px-2 py-1 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+                          />
+                          <p className="text-[10px] font-mono text-gray-400 mt-1">{line.sku}</p>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-3 py-3">
+                          <textarea
+                            rows={2}
+                            value={line.description || ''}
+                            placeholder="Item description / type"
+                            onChange={(e) => handleUpdateLine(index, 'description', e.target.value)}
+                            className="w-full px-2 py-1 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+                          />
+                        </td>
+                        <td className="px-3 py-3">
+                          <input
+                            type="text"
+                            value={line.unit || line.unitName || ''}
+                            placeholder="Set"
+                            onChange={(e) => handleUpdateLine(index, 'unit', e.target.value)}
+                            className="w-full px-2 py-1 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+                          />
+                        </td>
+                        <td className="px-3 py-3">
                           <input
                             type="number"
                             min={0}
@@ -1563,7 +1856,7 @@ function FullPageCreateQuotation({
                             className="w-full px-2 py-1 border border-gray-200 rounded-lg text-sm font-semibold outline-none focus:ring-2 focus:ring-[#014582]"
                           />
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-3 py-3">
                           <input
                             type="number"
                             min={0}
@@ -1585,7 +1878,7 @@ function FullPageCreateQuotation({
                             className="w-full px-2 py-1 border border-gray-200 rounded-lg text-sm font-semibold outline-none focus:ring-2 focus:ring-[#014582]"
                           />
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-3 py-3">
                           <input
                             type="number"
                             min={0}
@@ -1608,17 +1901,17 @@ function FullPageCreateQuotation({
                             className="w-full px-2 py-1 border border-gray-200 rounded-lg text-sm font-semibold outline-none focus:ring-2 focus:ring-[#014582]"
                           />
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-3 py-3">
                           <TaxRateSelect
                             value={line.taxRate}
                             onChange={(rate) => handleUpdateLine(index, 'taxRate', rate)}
                             className="w-full px-2 py-1 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#014582]"
                           />
                         </td>
-                        <td className="px-4 py-3 text-right font-bold text-gray-800">
+                        <td className="px-3 py-3 text-right font-bold text-gray-800">
                           {formatCurrency(lineTot)}
                         </td>
-                        <td className="px-4 py-3 text-center">
+                        <td className="px-3 py-3 text-center">
                           <button
                             type="button"
                             onClick={() => handleRemoveLine(index)}
@@ -1698,36 +1991,140 @@ function FullPageCreateQuotation({
           </div>
         </div>
 
-        <div>
-          <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Sales Person (Optional)</label>
-          <input
-            type="text"
-            placeholder="Name of sales representative"
-            value={salesPerson}
-            onChange={(e) => setSalesPerson(e.target.value)}
-            className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
-          />
-        </div>
-
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Notes (Optional)</label>
-            <textarea
-              placeholder="Internal or customer notes..."
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={3}
+            <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Sales Person (Optional)</label>
+            <input
+              type="text"
+              placeholder="Name of sales representative"
+              value={salesPerson}
+              onChange={(e) => setSalesPerson(e.target.value)}
               className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
             />
           </div>
-
           <div>
-            <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Terms & Conditions (Optional)</label>
+            <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Ref No (print)</label>
+            <input
+              type="text"
+              placeholder="e.g. HOD-FAN-3026-26"
+              value={referenceNo}
+              onChange={(e) => setReferenceNo(e.target.value)}
+              className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+            />
+          </div>
+        </div>
+
+        <div className="border-t border-gray-200 pt-4 space-y-4">
+          <h3 className="text-sm font-bold text-gray-700 uppercase tracking-wider">Letter Details (print layout)</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">FAO (For Attention Of)</label>
+              <input
+                type="text"
+                placeholder="e.g. Mr. Fawad Ahmed"
+                value={attentionOf}
+                onChange={(e) => setAttentionOf(e.target.value)}
+                className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Subject</label>
+              <input
+                type="text"
+                placeholder="e.g. Quotation of Fans."
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+              />
+              <p className="text-[11px] text-gray-400 mt-1">Prints as Subject: … (default “Quotation”)</p>
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Opening Text</label>
+            <textarea
+              rows={2}
+              value={openingText}
+              onChange={(e) => setOpeningText(e.target.value)}
+              className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+            />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Note</label>
+              <textarea
+                placeholder="Prints as Note: (can leave blank — label still prints)"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={2}
+                className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Validity *</label>
+              <input
+                type="text"
+                placeholder="e.g. 07 Days"
+                value={validityText}
+                onChange={(e) => setValidityText(e.target.value)}
+                className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Delivery *</label>
+              <input
+                type="text"
+                placeholder="e.g. 01 Week (Ex. Works)"
+                value={deliveryTerms}
+                onChange={(e) => setDeliveryTerms(e.target.value)}
+                className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Advance *</label>
+              <input
+                type="text"
+                placeholder="e.g. 80% Advance & 20% Before Delivery"
+                value={advanceTerms}
+                onChange={(e) => setAdvanceTerms(e.target.value)}
+                className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Exclusions *</label>
+              <input
+                type="text"
+                placeholder="e.g. All Civil, Electrical & Plumbing works"
+                value={exclusions}
+                onChange={(e) => setExclusions(e.target.value)}
+                className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">GST Note (under total)</label>
+              <input
+                type="text"
+                value={gstNote}
+                onChange={(e) => setGstNote(e.target.value)}
+                className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Warrantee</label>
+            <textarea
+              rows={3}
+              value={warranty}
+              onChange={(e) => setWarranty(e.target.value)}
+              className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">Terms & Conditions (internal / optional)</label>
             <textarea
               placeholder="Payment terms, delivery conditions..."
               value={termsConditions}
               onChange={(e) => setTermsConditions(e.target.value)}
-              rows={3}
+              rows={2}
               className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#014582]"
             />
           </div>
@@ -1747,7 +2144,11 @@ function FullPageCreateQuotation({
           className="px-8 py-3 bg-[#014582] text-white rounded-xl hover:bg-[#01366a] font-bold text-base transition-all shadow-xl shadow-[#014582]/25 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
         >
           {isSubmitting ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle className="w-5 h-5" />}
-          {selectedCustomers.length > 1 ? `Create ${selectedCustomers.length} Quotations` : 'Create Sales Quotation'}
+          {isEditMode
+            ? 'Save Quotation Changes'
+            : selectedCustomers.length > 1
+              ? `Create ${selectedCustomers.length} Quotations`
+              : 'Create Sales Quotation'}
         </button>
       </div>
     </div>

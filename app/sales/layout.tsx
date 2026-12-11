@@ -79,6 +79,7 @@ function useSalesTopGroups(): ModuleTopNavGroup[] {
     { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
     { path: '/settings/currency', label: 'Currency', permission: 'currency' },
     { path: '/settings/pdf-reports', label: 'PDF Reports', permission: 'settings' },
+    { path: '/settings/quotation-design', label: 'Quotation Design', permission: 'settings' },
     { path: '/sales/settings', label: 'Sales Settings', permission: 'settings' },
   ];
   const allowSales = (page: { permission: string }) => {
@@ -157,6 +158,7 @@ function SalesSidebar() {
     { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
     { path: '/settings/currency', label: 'Currency', permission: 'currency' },
     { path: '/settings/pdf-reports', label: 'PDF Reports', permission: 'settings' },
+    { path: '/settings/quotation-design', label: 'Quotation Design', permission: 'settings' },
     { path: '/sales/settings', label: 'Sales Settings', permission: 'settings' },
   ];
 
@@ -322,6 +324,7 @@ function SalesSidebar() {
                   '*': <CreditCard className="w-4 h-4" />,
                 };
                 const isPdf = page.path.includes('pdf-reports');
+                const isQuotationDesign = page.path.includes('quotation-design');
                 const isTax = page.path === '/tax';
                 
                 return (
@@ -334,7 +337,7 @@ function SalesSidebar() {
                       isActive(page.path) ? 'text-white bg-[#014582] shadow-md shadow-[#014582]/30 font-semibold' : 'text-white/70 hover:text-white hover:bg-white/5'
                     }`}
                   >
-                    {isTax ? <Scale className="w-4 h-4" /> : isPdf ? <FileText className="w-4 h-4" /> : (iconMap[page.permission] || <Settings className="w-4 h-4" />)}
+                    {isTax ? <Scale className="w-4 h-4" /> : (isPdf || isQuotationDesign) ? <FileText className="w-4 h-4" /> : (iconMap[page.permission] || <Settings className="w-4 h-4" />)}
                     <span className="sidebar-expanded-only">{page.label}</span>
                   </Link>
                 );

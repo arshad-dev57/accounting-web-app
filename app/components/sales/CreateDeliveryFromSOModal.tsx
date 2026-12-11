@@ -10,7 +10,7 @@ interface CreateDeliveryFromSOModalProps {
   order: Order;
   locationId?: string | null;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (created?: any) => void;
   formatCurrency: (amount: number) => string;
 }
 
@@ -181,7 +181,8 @@ export default function CreateDeliveryFromSOModal({
         throw new Error(result.message || 'Failed to create delivery');
       }
 
-      const createdId = result.data?.id;
+      let created = result.data;
+      const createdId = created?.id;
       if (confirmOnCreate && createdId) {
         const confirmRes = await fetch(`/api/deliveries/${createdId}/confirm`, {
           method: 'POST',
@@ -195,9 +196,10 @@ export default function CreateDeliveryFromSOModal({
               'Delivery was created but could not be confirmed. Confirm it from the deliveries list.'
           );
         }
+        created = confirmResult.data || created;
       }
 
-      onCreated();
+      onCreated(created);
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to create delivery');

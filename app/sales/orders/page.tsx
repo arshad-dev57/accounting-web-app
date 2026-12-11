@@ -662,10 +662,14 @@ export function SalesOrdersPage() {
           setShowCreateForm(false);
           setEditingOrder(null);
         }}
-        onSuccess={() => {
+        onSuccess={(created) => {
           setShowCreateForm(false);
           setEditingOrder(null);
           fetchOrders();
+          if (created && (created.id || created._id)) {
+            setSelectedOrder(created);
+            setShowDetailModal(true);
+          }
         }}
       />
     );
@@ -816,7 +820,18 @@ export function SalesOrdersPage() {
                     <td className="px-6 py-3 font-semibold text-gray-700">{formatAmount(Number(order.totalAmount ?? order.grandTotal))}</td>
                     <td className="px-6 py-3 text-gray-600">{new Date(order.orderDate).toLocaleDateString()}</td>
                     <td className="px-6 py-3">
-                      <SalesOrderActionsMenu order={order} onAction={handleOrderAction} />
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handlePrintOrder(order)}
+                          disabled={actionLoading === `print-${order._id || order.id}`}
+                          className="p-1.5 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors disabled:opacity-50"
+                          title="Print"
+                        >
+                          <Printer size={16} />
+                        </button>
+                        <SalesOrderActionsMenu order={order} onAction={handleOrderAction} />
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1127,7 +1142,7 @@ function CreateOrderForm({
   orderToEdit,
 }: {
   onCancel: () => void;
-  onSuccess: () => void;
+  onSuccess: (created?: Order) => void;
   orderToEdit?: Order | null;
 }) {
   const isEditing = Boolean(orderToEdit?.id || orderToEdit?._id);
@@ -1968,11 +1983,12 @@ function CreateOrderForm({
 
       if (isEditing) {
         const orderId = String(orderToEdit?.id || orderToEdit?._id || '');
-        await salesOrderService.updateOrder(orderId, payload);
+        const updated = await salesOrderService.updateOrder(orderId, payload);
+        onSuccess(updated);
       } else {
-        await salesOrderService.createOrder(payload);
+        const created = await salesOrderService.createOrder(payload);
+        onSuccess(created);
       }
-      onSuccess();
     } catch (err: any) {
       console.error(err);
       setFormError(err.message || `An error occurred while ${isEditing ? 'updating' : 'creating'} the order`);

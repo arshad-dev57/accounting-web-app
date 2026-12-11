@@ -12,6 +12,7 @@ export type SettingsNavItem = {
     | 'fields'
     | 'backup'
     | 'pdf'
+    | 'quotation'
     | 'themes';
 };
 
@@ -21,6 +22,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   { href: '/settings/invoice-numbers', label: 'Invoice Numbers', iconKey: 'invoice' },
   { href: '/settings/currency', label: 'Currency', iconKey: 'currency' },
   { href: '/settings/pdf-reports', label: 'PDF Reports', iconKey: 'pdf' },
+  { href: '/settings/quotation-design', label: 'Quotation Design', iconKey: 'quotation' },
   { href: '/settings/units', label: 'Units', iconKey: 'units' },
   { href: '/settings/sales-agents', label: 'Sales Agents', iconKey: 'agents' },
   { href: '/settings/categories', label: 'Categories', iconKey: 'categories' },

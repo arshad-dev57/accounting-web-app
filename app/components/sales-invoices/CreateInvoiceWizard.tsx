@@ -10,7 +10,7 @@ import SalesAgentFields from '@/components/sales/SalesAgentFields';
 
 interface CreateInvoiceWizardProps {
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (created?: any) => void;
 }
 
 export default function CreateInvoiceWizard({ onClose, onSuccess }: CreateInvoiceWizardProps) {
@@ -171,7 +171,7 @@ export default function CreateInvoiceWizard({ onClose, onSuccess }: CreateInvoic
 
       if (result.success) {
         alert('Invoice created successfully');
-        onSuccess();
+        onSuccess(result.data);
         onClose();
       } else {
         alert(result.message || 'Failed to create invoice');

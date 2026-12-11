@@ -109,9 +109,13 @@ export function SalesInvoicesPage({
     fetchInvoices();
   }, [fetchInvoices]);
 
-  const handleCreateSuccess = () => {
+  const handleCreateSuccess = (created?: SalesInvoice) => {
     setShowCreateWizard(false);
     fetchInvoices();
+    if (created?.id) {
+      setInvoiceStartEditing(false);
+      setSelectedInvoice(created);
+    }
   };
 
   const handleInvoiceClick = async (invoice: SalesInvoice, startEditing = false) => {

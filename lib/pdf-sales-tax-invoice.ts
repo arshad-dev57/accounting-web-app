@@ -206,7 +206,8 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
     companyY += 4;
   }
 
-  y = Math.max(headerTop + 22, companyY + 2);
+  // Extra space between company Tel/header and document title (SO / Invoice / DN)
+  y = Math.max(headerTop + 28, companyY + 10);
 
   // ── Title block LEFT ──
   const title = (input.documentTitle || 'SALES TAX INVOICE').toUpperCase();

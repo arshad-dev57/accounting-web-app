@@ -553,7 +553,16 @@ export function DeliveriesPage() {
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
-                      <div className="flex items-center justify-end">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handlePrintDelivery(delivery)}
+                          disabled={actionLoading === `print-${delivery.id}`}
+                          className="p-1.5 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors disabled:opacity-50"
+                          title="Print"
+                        >
+                          <Printer size={16} />
+                        </button>
                         <PortalActionsMenu
                           items={[
                             {

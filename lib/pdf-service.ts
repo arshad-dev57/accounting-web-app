@@ -259,11 +259,22 @@ export class PDFService {
   }
 
   static async downloadQuotationPDF(quotationData: any, companyInfo?: any, filename?: string): Promise<void> {
-    const { createQuotationPDFData } = require('./pdf-generator');
-    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    const pdfData = createQuotationPDFData(quotationData, finalCompanyInfo);
+    const { downloadQuotationLetterPDF } = require('./pdf-quotation-letter');
     const number = quotationData.quotationNumber || 'quotation';
-    await this.downloadPDF(pdfData, filename || `Quotation_${number}.pdf`);
+    await downloadQuotationLetterPDF(
+      quotationData,
+      filename || `Quotation_${number}.pdf`
+    );
+  }
+
+  static async printQuotationPDF(quotationData: any): Promise<void> {
+    const { printQuotationLetterPDF } = require('./pdf-quotation-letter');
+    await printQuotationLetterPDF(quotationData);
+  }
+
+  static async generateQuotationPDFBlob(quotationData: any): Promise<Blob> {
+    const { generateQuotationLetterPDFBlob } = require('./pdf-quotation-letter');
+    return generateQuotationLetterPDFBlob(quotationData);
   }
 
   static async downloadGoodsReceivingPDF(grnData: any, companyInfo?: any, filename?: string): Promise<void> {
