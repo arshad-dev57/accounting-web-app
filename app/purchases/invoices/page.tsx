@@ -261,6 +261,9 @@ export default function PurchaseInvoicesPage() {
       case 'edit':
         openInvoice(invoice);
         break;
+      case 'print':
+        void handleDownloadInvoicePDF(invoice, true);
+        break;
       case 'downloadPdf':
         void handleDownloadInvoicePDF(invoice);
         break;
@@ -285,8 +288,20 @@ export default function PurchaseInvoicesPage() {
 
   // ─── Download Invoice PDF ──────────────────────────────────────
 
-  const handleDownloadInvoicePDF = async (invoice: PurchaseInvoiceModel) => {
-    await PDFService.downloadInvoicePDF(invoice);
+  const handleDownloadInvoicePDF = async (invoice: PurchaseInvoiceModel, print = false) => {
+    const loadDocument = async () => ({
+      kind: 'invoice' as const,
+      data: await purchaseInvoiceService.getInvoiceById(invoice.id),
+    });
+    try {
+      if (print) {
+        await PDFService.printPurchaseDocumentPDF(loadDocument);
+      } else {
+        await PDFService.downloadPurchaseDocumentPDF(await loadDocument());
+      }
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Failed to generate purchase invoice PDF');
+    }
   };
 
   // ─── Send Invoice Email ─────────────────────────────────────────
@@ -300,7 +315,8 @@ export default function PurchaseInvoicesPage() {
         return;
       }
 
-      const pdfBlob = await PDFService.generateInvoicePDFBlob(invoice);
+      const data = await purchaseInvoiceService.getInvoiceById(invoice.id);
+      const pdfBlob = await PDFService.generatePurchaseDocumentPDFBlob({ kind: 'invoice', data });
       await EmailService.sendInvoiceEmail(invoice, pdfBlob);
       
       alert('Invoice sent successfully!');
@@ -609,6 +625,11 @@ export default function PurchaseInvoicesPage() {
                               show:
                                 Number(invoice.outstanding) > 0 &&
                                 !['Draft', 'Cancelled', 'Paid'].includes(invoice.invoiceStatus),
+                            },
+                            {
+                              key: 'print',
+                              label: 'Print',
+                              icon: <Printer className="w-3.5 h-3.5" />,
                             },
                             {
                               key: 'downloadPdf',

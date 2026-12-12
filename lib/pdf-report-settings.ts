@@ -186,12 +186,14 @@ const PDF_REPORT_SETTINGS_TTL_MS = 30_000;
  */
 export async function ensurePdfReportSettings(opts?: {
   force?: boolean;
+  signal?: AbortSignal;
 }): Promise<PdfReportSettings> {
   if (typeof window === 'undefined') {
     return { ...DEFAULT_PDF_REPORT_SETTINGS };
   }
 
   const now = Date.now();
+  const token = localStorage.getItem('auth_token');
   const local = loadPdfReportSettingsLocal();
   if (
     !opts?.force &&
@@ -209,9 +211,11 @@ export async function ensurePdfReportSettings(opts?: {
       const response = await fetch('/api/pdf-report-settings', {
         method: 'GET',
         cache: 'no-store',
+        signal: opts?.signal,
       });
       const result = await response.json().catch(() => null);
-      if (result?.success && result.data) {
+      if (token !== localStorage.getItem('auth_token')) return { ...DEFAULT_PDF_REPORT_SETTINGS };
+      if (response.ok && result?.success && result.data) {
         const normalized = normalizePdfReportSettings(result.data);
         savePdfReportSettingsLocal(normalized);
         pdfReportSettingsFetchedAt = Date.now();

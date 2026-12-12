@@ -798,7 +798,7 @@ export default function PurchaseOrdersPage() {
         phone: userProfile?.contactNo || userProfile?.phone || '',
         email: userProfile?.email || ''
       };
-      const pdfBlob = await PDFService.generatePurchaseOrderPDFBlob(order, companyInfo);
+      const pdfBlob = await PDFService.generatePurchaseOrderPDFBlob(await purchaseOrderService.getOrderById(order.id), companyInfo);
 
       await EmailService.sendPurchaseOrderEmail(order, pdfBlob, companyInfo);
 
@@ -888,6 +888,9 @@ export default function PurchaseOrdersPage() {
       case 'edit':
         openEditOrder(order);
         break;
+      case 'print':
+        void handleGenerateInvoice(order, true);
+        break;
       case 'downloadPdf':
         void handleGenerateInvoice(order);
         break;
@@ -921,7 +924,7 @@ export default function PurchaseOrdersPage() {
     }
   };
 
-  const handleGenerateInvoice = async (order: PurchaseOrderModel) => {
+  const handleGenerateInvoice = async (order: PurchaseOrderModel, print = false) => {
     const businessDetails = userProfile?.businessDetails || {};
     const companyName = userProfile?.organizationName || 'Your Company Name';
     const companyLogo = businessDetails.logo || '';
@@ -937,7 +940,19 @@ export default function PurchaseOrdersPage() {
       logo: companyLogo
     };
 
-    await PDFService.downloadPurchaseOrderPDF(order, companyInfo);
+    const loadDocument = async () => ({
+      kind: 'order' as const,
+      data: await purchaseOrderService.getOrderById(order.id),
+    });
+    try {
+      if (print) {
+        await PDFService.printPurchaseDocumentPDF(loadDocument, companyInfo);
+      } else {
+        await PDFService.downloadPurchaseDocumentPDF(await loadDocument(), companyInfo);
+      }
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Failed to generate purchase order PDF');
+    }
   };
 
   // ─── Helper Functions ──────────────────────────────────────
@@ -2855,6 +2870,13 @@ function OrderDetailModal({
               >
                 <FileText className="w-3.5 h-3.5 md:w-4 md:h-4" />
                 Report
+              </button>
+              <button
+                type="button"
+                onClick={() => onGenerateInvoice(order, true)}
+                className="flex-1 min-w-[100px] px-3 md:px-4 py-2 md:py-2.5 border border-[#014582] text-[#014582] rounded-lg text-xs md:text-sm font-semibold hover:bg-[#014582]/5 flex items-center justify-center gap-2"
+              >
+                <Printer className="w-4 h-4" /> Print
               </button>
               {order.status === 'Draft' && onConfirm && (
                 <button

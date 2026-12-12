@@ -506,15 +506,21 @@ export default function GoodsReceivingPage() {
   };
 
   const handleDownloadGRNPDF = async (grn: GoodsReceivingModel) => {
-    const data = await loadGrnForPdf(grn);
-    await PDFService.downloadGoodsReceivingPDF(data);
+    try {
+      const data = await loadGrnForPdf(grn);
+      await PDFService.downloadGoodsReceivingPDF(data);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Failed to generate GRN PDF');
+    }
   };
 
   const handlePrintGRN = async (grn: GoodsReceivingModel) => {
     setSubmitting(true);
     try {
-      const data = await loadGrnForPdf(grn);
-      await PDFService.printGoodsReceivingPDF(data);
+      await PDFService.printPurchaseDocumentPDF(async () => ({
+        kind: 'receipt',
+        data: await loadGrnForPdf(grn),
+      }));
     } catch (error: any) {
       console.error('Failed to print GRN:', error);
       alert(error.message || 'Failed to print GRN');

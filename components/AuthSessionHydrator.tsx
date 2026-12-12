@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { hydrateAuthFromSession } from '../lib/auth-session-hydrate';
+import { syncPrintSettingsAfterSignIn } from '../lib/print-settings-sync';
 
 /**
  * On tenant subdomains, restore localStorage auth from shared httpOnly cookies
@@ -12,6 +13,7 @@ export default function AuthSessionHydrator() {
     void hydrateAuthFromSession().then((ok) => {
       if (ok) {
         window.dispatchEvent(new Event('auth-session-hydrated'));
+        void syncPrintSettingsAfterSignIn();
       }
     });
   }, []);

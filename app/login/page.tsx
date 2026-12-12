@@ -377,22 +377,13 @@ function LoginForm() {
     const { saveUserToLocal } = await import('../../lib/permission-service');
     saveUserToLocal(data.user);
 
-    const { persistPdfReportSettingsFromLogin, ensurePdfReportSettings } = await import('../../lib/pdf-report-settings');
+    const { persistPdfReportSettingsFromLogin } = await import('../../lib/pdf-report-settings');
     persistPdfReportSettingsFromLogin(
       data.pdfReportSettings || data.user?.pdfReportSettings
     );
 
-    // Pull latest PDF + quotation design from server (works on a new browser/laptop)
-    try {
-      await Promise.all([
-        ensurePdfReportSettings({ force: true }),
-        import('../../lib/quotation-settings').then(({ ensureQuotationSettings }) =>
-          ensureQuotationSettings({ force: true })
-        ),
-      ]);
-    } catch {
-      /* print paths will re-sync on demand */
-    }
+    const { syncPrintSettingsAfterSignIn } = await import('../../lib/print-settings-sync');
+    await syncPrintSettingsAfterSignIn();
 
     try {
       const { hydrateCompanyPrefsFromApi } = await import('../../lib/company-prefs');

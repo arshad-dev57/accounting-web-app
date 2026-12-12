@@ -3,7 +3,7 @@
  * Used when PDF report settings layout = "sales_tax".
  */
 import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import autoTable, { type Table, type UserOptions } from 'jspdf-autotable';
 import QRCode from 'qrcode';
 import { applyBrandingToCompanyInfo } from './pdf-branding';
 import {
@@ -55,6 +55,16 @@ export type SalesTaxInvoiceInput = {
   logo?: string;
   signature?: string;
   generatedAt?: Date;
+  purchase?: {
+    buyerLabel: string;
+    references: string[][];
+    table: Pick<UserOptions, 'head' | 'body' | 'columnStyles'>;
+    summary: string[][];
+    showLogo: boolean;
+    showSignature: boolean;
+    showPageNumbers: boolean;
+    footerText: string;
+  };
 };
 
 function money(n: number) {
@@ -111,6 +121,16 @@ async function loadImageDataUrl(src: string): Promise<string | null> {
   }
 }
 
+function partyLines(doc: jsPDF, party: SalesTaxInvoiceParty, width: number): string[] {
+  return [
+    partyField('Name', party.name),
+    partyField('Address', party.address),
+    partyField('Telephone No', party.phone),
+    partyField('STRN', party.strn),
+    partyField('NTN', party.ntn),
+  ].flatMap((line) => doc.splitTextToSize(line, width) as string[]);
+}
+
 function drawPartyBox(
   doc: jsPDF,
   x: number,
@@ -159,7 +179,9 @@ function drawFbrBadgeFallback(doc: jsPDF, x: number, y: number) {
 }
 
 export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): Promise<jsPDF> {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' }) as jsPDF & {
+    lastAutoTable?: Table;
+  };
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 10;
@@ -169,7 +191,8 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   const logoSrc = resolveLogoSrc(input.logo);
   const logoData = logoSrc ? await loadImageDataUrl(logoSrc) : null;
   const signatureData = input.signature ? await loadImageDataUrl(resolveLogoSrc(input.signature)) : null;
-  const fbrEnabled = input.fbrEnabled === true;
+  const purchase = input.purchase;
+  const fbrEnabled = !purchase && input.fbrEnabled === true;
   const fbrLogoData = fbrEnabled ? await loadImageDataUrl(FBR_LOGO_PATH) : null;
 
   // ── Header: logo + company (left) — logo keeps natural aspect ratio ──
@@ -180,7 +203,7 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   if (logoData) {
     const drawn = await drawFittedLogo(doc, logoData, margin, y, logoMaxW, logoMaxH, 'left');
     logoSlotW = drawn.w > 0 ? Math.max(drawn.w, 20) : logoMaxW;
-  } else {
+  } else if (!purchase || purchase.showLogo) {
     doc.setDrawColor(180);
     doc.setLineWidth(0.3);
     doc.rect(margin, y, logoMaxW, logoMaxH);
@@ -190,20 +213,24 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
     doc.setTextColor(0);
   }
 
-  const companyX = margin + logoSlotW + 4;
+  const companyX = purchase && !purchase.showLogo ? margin : margin + logoSlotW + 4;
+  const company = purchase ? input.billTo : input.supplier;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text(input.supplier.name || 'Company', companyX, y + 6);
+  const companyNames = purchase
+    ? doc.splitTextToSize(company.name || 'Company', pageW - margin - companyX)
+    : [company.name || 'Company'];
+  doc.text(companyNames, companyX, y + 6);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  let companyY = y + 11;
-  if (input.supplier.address) {
-    const addr = doc.splitTextToSize(input.supplier.address, 120);
+  let companyY = y + 11 + (companyNames.length - 1) * 4.5;
+  if (company.address) {
+    const addr = doc.splitTextToSize(company.address, 120);
     doc.text(addr, companyX, companyY);
     companyY += addr.length * 3.6;
   }
-  if (input.supplier.phone) {
-    doc.text(`Tel: ${input.supplier.phone}`, companyX, companyY);
+  if (company.phone) {
+    doc.text(`Tel: ${company.phone}`, companyX, companyY);
     companyY += 4;
   }
 
@@ -225,11 +252,35 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   y += 8;
 
   // ── SUPPLIER | BILL TO ──
-  const partyH = 42;
   const half = contentW / 2;
+  doc.setFontSize(8);
+  const partyH = purchase
+    ? Math.max(42, 15 + Math.max(
+        partyLines(doc, input.supplier, half - 6).length,
+        partyLines(doc, input.billTo, half - 6).length
+      ) * 5.5)
+    : 42;
   drawPartyBox(doc, margin, y, half, partyH, 'SUPPLIER', input.supplier);
-  drawPartyBox(doc, margin + half, y, half, partyH, 'BILL TO', input.billTo);
+  drawPartyBox(doc, margin + half, y, half, partyH, purchase?.buyerLabel || 'BILL TO', input.billTo);
   y += partyH + 6;
+
+  const tableMargin = { left: margin, right: margin, ...(purchase ? { bottom: 20 } : {}) };
+  const drawPurchaseDetails = (body: string[][], width = contentW, rightAlign = false) => {
+    autoTable(doc, {
+      startY: y,
+      body,
+      theme: 'grid',
+      tableWidth: width,
+      margin: { ...tableMargin, left: pageW - margin - width },
+      styles: { fontSize: 8, textColor: 0, lineColor: 0, lineWidth: 0.25 },
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: rightAlign ? 36 : 40 },
+        1: { halign: rightAlign ? 'right' : 'left' },
+      },
+    });
+    y = (doc.lastAutoTable?.finalY || y) + 6;
+  };
+  if (purchase?.references.length) drawPurchaseDetails(purchase.references);
 
   // ── Items table ──
   const rows = input.items.map((item, i) => [
@@ -260,7 +311,7 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
     startY: y,
     head: [['#', 'Description', 'HS Code', 'Qty', 'Price', 'Value', 'Rate %', 'Tax Amount', 'Further Tax', 'Invoice Amount']],
     body: rows,
-    foot: [[
+    foot: purchase ? [] : [[
       { content: 'Total', colSpan: 5, styles: { halign: 'right', fontStyle: 'bold' } },
       { content: money(totals.value), styles: { fontStyle: 'bold', halign: 'right' } },
       '',
@@ -299,25 +350,34 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
       8: { cellWidth: 20, halign: 'right' },
       9: { cellWidth: 22, halign: 'right' },
     },
-    margin: { left: margin, right: margin },
+    margin: tableMargin,
+    ...purchase?.table,
   });
 
-  y = ((doc as any).lastAutoTable?.finalY || y) + 6;
+  y = (doc.lastAutoTable?.finalY || y) + 6;
+  if (purchase?.summary.length) drawPurchaseDetails(purchase.summary, half, true);
 
   // ── Signature | Comments ──
   const footBoxH = 28;
-  if (y + footBoxH + 40 > pageH - margin) {
+  const comments = input.comments || '';
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  const commentsWidth = purchase?.showSignature === false ? contentW : half;
+  const longPurchaseComments = purchase && doc.splitTextToSize(comments, commentsWidth - 6).length > 5;
+  if (y + footBoxH + (purchase ? 20 : 40) > pageH - margin) {
     doc.addPage();
     y = margin;
   }
   doc.setDrawColor(0);
   doc.setLineWidth(0.4);
-  doc.rect(margin, y, half, footBoxH);
-  doc.rect(margin + half, y, half, footBoxH);
+  const showSignature = purchase?.showSignature !== false;
+  const commentsX = showSignature ? margin + half : margin;
+  if (showSignature) doc.rect(margin, y, half, footBoxH);
+  doc.rect(commentsX, y, commentsWidth, footBoxH);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text('Signature', margin + 3, y + 6);
-  doc.text('COMMENTS', margin + half + 3, y + 6);
+  if (showSignature) doc.text('Signature', margin + 3, y + 6);
+  doc.text('COMMENTS', commentsX + 3, y + 6);
 
   if (signatureData) {
     try {
@@ -325,19 +385,20 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
     } catch {
       /* ignore */
     }
-  } else {
+  } else if (showSignature) {
     doc.setDrawColor(160);
     doc.line(margin + 8, y + 20, margin + half - 8, y + 20);
   }
 
-  if (input.comments) {
+  if (comments && !longPurchaseComments) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    const commentLines = doc.splitTextToSize(input.comments, half - 6);
-    doc.text(commentLines, margin + half + 3, y + 12);
+    const commentLines = doc.splitTextToSize(comments, commentsWidth - 6);
+    doc.text(commentLines, commentsX + 3, y + 12);
   }
 
   y += footBoxH + 8;
+  if (longPurchaseComments) drawPurchaseDetails([['Comments', comments]]);
 
   // ── FBR footer (only when enabled) ──
   if (fbrEnabled) {
@@ -384,6 +445,21 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
     }
 
     y += 24;
+  }
+
+  if (purchase) {
+    const pages = doc.getNumberOfPages();
+    for (let page = 1; page <= pages; page++) {
+      doc.setPage(page);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(80);
+      doc.text(purchase.footerText, margin, pageH - 8, { maxWidth: contentW - 28 });
+      if (purchase.showPageNumbers) {
+        doc.text(`Page ${page} of ${pages}`, pageW - margin, pageH - 8, { align: 'right' });
+      }
+    }
+    return doc;
   }
 
   doc.setFontSize(7);

@@ -147,12 +147,14 @@ const QUOTATION_SETTINGS_TTL_MS = 30_000;
  */
 export async function ensureQuotationSettings(opts?: {
   force?: boolean;
+  signal?: AbortSignal;
 }): Promise<QuotationSettings> {
   if (typeof window === 'undefined') {
     return { ...DEFAULT_QUOTATION_SETTINGS };
   }
 
   const now = Date.now();
+  const token = localStorage.getItem('auth_token');
   const local = loadQuotationSettingsLocal();
   if (
     !opts?.force &&
@@ -171,9 +173,11 @@ export async function ensureQuotationSettings(opts?: {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
+        signal: opts?.signal,
       });
       const result = await response.json().catch(() => null);
-      if (result?.success && result.data) {
+      if (token !== localStorage.getItem('auth_token')) return { ...DEFAULT_QUOTATION_SETTINGS };
+      if (response.ok && result?.success && result.data) {
         const normalized = normalizeQuotationSettings(result.data);
         saveQuotationSettingsLocal(normalized);
         quotationSettingsFetchedAt = Date.now();

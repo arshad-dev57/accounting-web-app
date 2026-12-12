@@ -127,6 +127,8 @@ export interface PurchaseInvoiceItemModel {
   unitPrice: number;
   discount: number;
   taxRate: number;
+  hsCode?: string | null;
+  product?: { name?: string; sku?: string; hsCode?: string | null } | null;
   taxAmount: number;
   lineTotal: number;
   notes?: string;

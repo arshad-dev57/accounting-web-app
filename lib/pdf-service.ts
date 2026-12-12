@@ -9,6 +9,7 @@ import {
   savePDFAsync,
   PDFGeneratorData,
 } from './pdf-generator';
+import type { PurchaseDocument } from './pdf-purchase-document';
 
 /**
  * PDF Service - Provides reusable methods for PDF generation and download
@@ -94,11 +95,40 @@ export class PDFService {
     return generatePDF(data);
   }
 
+  private static async purchaseDocumentPdf(document: PurchaseDocument, companyInfo?: any) {
+    const { generatePurchaseDocumentPdf } = await import('./pdf-purchase-document');
+    return generatePurchaseDocumentPdf(document, companyInfo || this.getCompanyInfo());
+  }
+
+  static async downloadPurchaseDocumentPDF(document: PurchaseDocument, companyInfo?: any, filename?: string) {
+    const { purchasePdfFilename } = await import('./pdf-purchase-document');
+    const pdf = await this.purchaseDocumentPdf(document, companyInfo);
+    pdf.save(filename || purchasePdfFilename(document));
+  }
+
+  static async generatePurchaseDocumentPDFBlob(document: PurchaseDocument, companyInfo?: any) {
+    const pdf = await this.purchaseDocumentPdf(document, companyInfo);
+    return pdf.output('blob');
+  }
+
+  static async printPurchaseDocumentPDF(
+    document: PurchaseDocument | (() => Promise<PurchaseDocument>),
+    companyInfo?: any
+  ) {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) throw new Error('Pop-up blocked. Allow pop-ups to print.');
+    try {
+      const data = typeof document === 'function' ? await document() : document;
+      const blob = await this.generatePurchaseDocumentPDFBlob(data, companyInfo);
+      await this.printPdfBlob(blob, printWindow);
+    } catch (error) {
+      printWindow.close();
+      throw error;
+    }
+  }
+
   static async downloadPurchaseOrderPDF(orderData: any, companyInfo?: any, filename?: string): Promise<void> {
-    const { createPurchaseOrderPDFData } = require('./pdf-generator');
-    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    const pdfData = createPurchaseOrderPDFData(orderData, finalCompanyInfo);
-    await this.downloadPDF(pdfData, filename);
+    await this.downloadPurchaseDocumentPDF({ kind: 'order', data: orderData }, companyInfo, filename);
   }
 
   static async downloadSalesOrderPDF(orderData: any, companyInfo?: any, filename?: string): Promise<void> {
@@ -192,13 +222,14 @@ export class PDFService {
   }
 
   /** Open a PDF blob in a new tab and trigger print. */
-  static async printPdfBlob(blob: Blob): Promise<void> {
+  static async printPdfBlob(blob: Blob, printWindow?: Window): Promise<void> {
     const url = URL.createObjectURL(blob);
-    const win = window.open(url, '_blank');
+    const win = printWindow || window.open(url, '_blank');
     if (!win) {
       URL.revokeObjectURL(url);
       throw new Error('Pop-up blocked. Allow pop-ups to print.');
     }
+    if (printWindow) printWindow.location.href = url;
     const cleanup = () => {
       try {
         URL.revokeObjectURL(url);
@@ -206,7 +237,10 @@ export class PDFService {
         /* ignore */
       }
     };
+    let printed = false;
     const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
       try {
         win.focus();
         win.print();
@@ -225,13 +259,11 @@ export class PDFService {
   }
 
   static async printGoodsReceivingPDF(grnData: any, companyInfo?: any): Promise<void> {
-    const blob = await this.generateGoodsReceivingPDFBlob(grnData, companyInfo);
-    await this.printPdfBlob(blob);
+    await this.printPurchaseDocumentPDF({ kind: 'receipt', data: grnData }, companyInfo);
   }
 
   static async printPurchaseOrderPDF(orderData: any, companyInfo?: any): Promise<void> {
-    const blob = await this.generatePurchaseOrderPDFBlob(orderData, companyInfo);
-    await this.printPdfBlob(blob);
+    await this.printPurchaseDocumentPDF({ kind: 'order', data: orderData }, companyInfo);
   }
 
   static async downloadInvoicePDF(invoiceData: any, companyInfo?: any, filename?: string): Promise<void> {
@@ -278,17 +310,11 @@ export class PDFService {
   }
 
   static async downloadGoodsReceivingPDF(grnData: any, companyInfo?: any, filename?: string): Promise<void> {
-    const { createGoodsReceivingPDFData } = require('./pdf-generator');
-    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    const pdfData = createGoodsReceivingPDFData(grnData, finalCompanyInfo);
-    await this.downloadPDF(pdfData, filename);
+    await this.downloadPurchaseDocumentPDF({ kind: 'receipt', data: grnData }, companyInfo, filename);
   }
 
   static async generatePurchaseOrderPDFBlob(orderData: any, companyInfo?: any): Promise<Blob> {
-    const { createPurchaseOrderPDFData } = require('./pdf-generator');
-    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    const pdfData = createPurchaseOrderPDFData(orderData, finalCompanyInfo);
-    return this.generatePDFBlob(pdfData);
+    return this.generatePurchaseDocumentPDFBlob({ kind: 'order', data: orderData }, companyInfo);
   }
 
   static async generateInvoicePDFBlob(invoiceData: any, companyInfo?: any): Promise<Blob> {
@@ -328,10 +354,7 @@ export class PDFService {
   }
 
   static async generateGoodsReceivingPDFBlob(grnData: any, companyInfo?: any): Promise<Blob> {
-    const { createGoodsReceivingPDFData } = require('./pdf-generator');
-    const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    const pdfData = createGoodsReceivingPDFData(grnData, finalCompanyInfo);
-    return this.generatePDFBlob(pdfData);
+    return this.generatePurchaseDocumentPDFBlob({ kind: 'receipt', data: grnData }, companyInfo);
   }
 
   static async blobToBase64(blob: Blob): Promise<string> {

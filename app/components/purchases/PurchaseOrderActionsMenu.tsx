@@ -12,6 +12,7 @@ import {
   Package,
   FileText,
   Edit3,
+  Printer,
 } from 'lucide-react';
 import type { PurchaseOrderModel } from '../../api/purchaseorder/route';
 
@@ -19,6 +20,7 @@ export type PurchaseOrderAction =
   | 'view'
   | 'edit'
   | 'downloadPdf'
+  | 'print'
   | 'confirm'
   | 'send'
   | 'approve'
@@ -160,6 +162,12 @@ export default function PurchaseOrderActionsMenu({
       label: 'Create invoice',
       icon: <FileText className="w-3.5 h-3.5" />,
       show: canCreateInvoice(order),
+    },
+    {
+      key: 'print',
+      label: 'Print',
+      icon: <Printer className="w-3.5 h-3.5" />,
+      show: true,
     },
     {
       key: 'downloadPdf',

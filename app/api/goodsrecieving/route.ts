@@ -2,18 +2,36 @@ import { apiClient } from '@/lib/api-client';
 
 // ─── TYPES ─────────────────────────────────────────────────────
 
+interface ReceivingCurrency {
+  code: string;
+  decimalPlaces?: number;
+}
+
 export interface GoodsReceivingModel {
   id: string;
   grnNumber: string;
   purchaseOrderId: string;
   purchaseOrderNumber: string;
   purchaseOrderNumbers?: string;
-  purchaseOrders?: Array<{ purchaseOrderId: string; purchaseOrderNumber: string }>;
+  currency?: ReceivingCurrency | null;
+  purchaseOrder?: { currency?: ReceivingCurrency | null } | null;
+  purchaseOrders?: Array<{
+    purchaseOrderId: string;
+    purchaseOrderNumber: string;
+    purchaseOrder?: { currency?: ReceivingCurrency | null } | null;
+  }>;
   supplierId: string;
   supplierName: string;
   supplierEmail?: string;
   supplierPhone?: string;
   supplierAddress?: string;
+  supplier?: {
+    name?: string;
+    address?: string | null;
+    phone?: string | null;
+    gstNumber?: string | null;
+    taxId?: string | null;
+  } | null;
   receivingDate: string;
   status: 'Draft' | 'Partially Received' | 'Fully Received';
   receivedBy?: string;
@@ -54,6 +72,7 @@ export interface GoodsReceivingItemModel {
   remainingQuantity: number;
   receivingQuantity: number;
   unitPrice?: number;
+  purchaseOrderItem?: { unitPrice?: number } | null;
   unit: string;
   notes?: string;
   isFullyReceived: boolean;

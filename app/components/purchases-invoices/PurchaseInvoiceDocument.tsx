@@ -21,6 +21,7 @@ import {
   PenLine,
   Phone,
   Plus,
+  Printer,
   Save,
   Send,
   Trash2,
@@ -878,10 +879,15 @@ export default function PurchaseInvoiceDocument({
     }
   };
 
-  const downloadReport = async () => {
+  const downloadReport = async (print = false) => {
     if (!invoice) return;
     try {
-      await PDFService.downloadInvoicePDF(invoice);
+      const document = { kind: 'invoice' as const, data: invoice };
+      if (print) {
+        await PDFService.printPurchaseDocumentPDF(document);
+      } else {
+        await PDFService.downloadPurchaseDocumentPDF(document);
+      }
     } catch (e: any) {
       fail(e.message || 'Failed to generate the report');
     }
@@ -894,7 +900,7 @@ export default function PurchaseInvoiceDocument({
     }
     setSubmitting('action');
     try {
-      const blob = await PDFService.generateInvoicePDFBlob(invoice);
+      const blob = await PDFService.generatePurchaseDocumentPDFBlob({ kind: 'invoice', data: invoice });
       await EmailService.sendInvoiceEmail(invoice, blob);
       alert('Invoice sent successfully!');
     } catch (e: any) {
@@ -1004,8 +1010,11 @@ export default function PurchaseInvoiceDocument({
 
           {!isCreate && !editing && (
             <>
-              <button type="button" onClick={downloadReport} disabled={busy} className={outlineBtn}>
+              <button type="button" onClick={() => downloadReport()} disabled={busy} className={outlineBtn}>
                 <FileText className="w-4 h-4" /> Report
+              </button>
+              <button type="button" onClick={() => downloadReport(true)} disabled={busy} className={outlineBtn}>
+                <Printer className="w-4 h-4" /> Print
               </button>
               {isDraftInvoice ? (
                 <>
