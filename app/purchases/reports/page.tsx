@@ -10,9 +10,12 @@ import {
   Filter,
   Loader2,
   RefreshCw,
+  Printer,
   Search,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import PDFService from '../../../lib/pdf-service';
+import { loadPurchasePrintSettingsForPrint } from '../../../lib/purchase-print-settings';
 import { loadCurrencyLocal } from '../../../lib/currency-service';
 import { useLocationOptional } from '@/lib/location-context';
 
@@ -181,72 +184,80 @@ export default function PurchaseReportsPage() {
     return data.data?.rows || [];
   };
 
-  const handleExportPdf = async () => {
+  const buildReportPdf = async () => {
+    const [exportRows, settings] = await Promise.all([
+      fetchAllForExport(),
+      loadPurchasePrintSettingsForPrint(),
+    ]);
+    if (!exportRows.length) throw new Error('No records to export for the selected filters');
+
+    const channelLabel = CHANNELS.find((entry) => entry.value === channel)?.label || channel;
+    const periodLabel = PERIODS.find((entry) => entry.value === period)?.label || period;
+    const range = period === 'custom' && startDate && endDate
+      ? `${formatDate(startDate)} to ${formatDate(endDate)}` : periodLabel;
+    const title = channel === 'returns' ? 'Purchase Returns Report' : 'Purchase Report';
+    const total = formatCurrency(summary?.grandTotal ?? exportRows.reduce((sum, row) => sum + (Number(row.grandTotal) || 0), 0));
+    const table = {
+      head: [['Date', 'Channel', 'Reference', 'Supplier', 'Status', 'Payment', 'Total']],
+      body: exportRows.map((row) => [
+        formatDate(row.date), row.channel.toUpperCase(), row.reference, row.supplierName,
+        row.status, row.paymentStatus, formatCurrency(row.grandTotal),
+      ]),
+      columnStyles: { 6: { halign: 'right' as const } },
+    };
+
+    if (settings.layout !== 'purchase') {
+      const { generateCommercialReportLayout } = await import('../../../lib/pdf-commercial-report');
+      return generateCommercialReportLayout(settings.layout, {
+        title,
+        number: ['Channel', channelLabel],
+        date: ['Period', range],
+        company: settings.companyName || 'Company',
+        companyAddress: settings.companyAddress,
+        metadata: [['Records', String(exportRows.length)]],
+        terms: [],
+        table,
+        totals: [],
+        totalLabel: 'Grand Total',
+        totalValue: total,
+        noteLabel: 'Notes',
+        notes: '',
+        logo: settings.showLogo ? settings.logo : undefined,
+        signature: settings.showSignature ? settings.signature : undefined,
+        showSignature: settings.showSignature,
+        showPageNumbers: settings.showPageNumbers,
+        footerText: settings.footerText,
+      });
+    }
+
+    const { createBrandedReport } = await import('../../../lib/pdf-branding');
+    const autoTable = (await import('jspdf-autotable')).default;
+    const { doc, margin, startY, accentHex, finalize } = await createBrandedReport({ reportTitle: title });
+    doc.setFontSize(10);
+    doc.setTextColor(75, 85, 99);
+    doc.text([
+      `Channel: ${channelLabel}`, `Period: ${range}`,
+      `Records: ${exportRows.length}`, `Grand Total: ${total}`,
+    ], margin, startY, { lineHeightFactor: 1.45 });
+    autoTable(doc, {
+      ...table,
+      startY: startY + 23,
+      theme: 'striped',
+      headStyles: { fillColor: accentHex, textColor: '#ffffff' },
+      styles: { fontSize: 7 },
+      margin: { left: margin, right: margin },
+    });
+    finalize();
+    return doc;
+  };
+
+  const handleExportPdf = async (print = false) => {
     try {
       setExporting(true);
-      const exportRows = await fetchAllForExport();
-      if (exportRows.length === 0) {
-        alert('No records to export for the selected filters');
-        return;
-      }
-
-      const { createBrandedReport } = await import('../../../lib/pdf-branding');
-      const autoTable = (await import('jspdf-autotable')).default;
-
-      const channelLabel =
-        CHANNELS.find((c) => c.value === channel)?.label || channel;
-      const periodLabel =
-        PERIODS.find((p) => p.value === period)?.label || period;
-
-      const { doc, margin, startY, accentHex, finalize } = await createBrandedReport({
-        reportTitle: 'Purchase Report',
-      });
-
-      let y = startY;
-      doc.setFontSize(10);
-      doc.setTextColor(75, 85, 99);
-      doc.text(`Channel: ${channelLabel}`, margin, y);
-      y += 5;
-      doc.text(
-        period === 'custom' && startDate && endDate
-          ? `Date Range: ${startDate} to ${endDate}`
-          : `Period: ${periodLabel}`,
-        margin,
-        y
-      );
-      y += 5;
-      doc.text(`Records: ${exportRows.length}`, margin, y);
-      y += 5;
-      if (summary) {
-        doc.text(`Grand Total: ${formatCurrency(summary.grandTotal)}`, margin, y);
-        y += 8;
-      } else {
-        y += 3;
-      }
-
-      autoTable(doc, {
-        startY: y,
-        head: [['Date', 'Channel', 'Reference', 'Supplier', 'Status', 'Payment', 'Total']],
-        body: exportRows.map((r) => [
-          formatDate(r.date),
-          r.channel.toUpperCase(),
-          r.reference,
-          r.supplierName,
-          r.status,
-          r.paymentStatus,
-          formatCurrency(r.grandTotal),
-        ]),
-        theme: 'striped',
-        headStyles: { fillColor: accentHex, textColor: '#ffffff' },
-        styles: { fontSize: 7 },
-        margin: { left: margin, right: margin },
-      });
-
-      finalize({
-        filename: `purchase_report_${channel}_${period}_${Date.now()}.pdf`,
-      });
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'PDF export failed');
+      if (print) await PDFService.printPdfFrom(async () => (await buildReportPdf()).output('blob'));
+      else (await buildReportPdf()).save(`purchase_report_${channel}_${period}_${Date.now()}.pdf`);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'PDF export failed');
     } finally {
       setExporting(false);
     }
@@ -302,12 +313,20 @@ export default function PurchaseReportsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleExportPdf}
+            onClick={() => handleExportPdf()}
             disabled={exporting || loading}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium bg-[#1088dd] text-white hover:bg-[#0b6bb3] disabled:opacity-60"
           >
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
             PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExportPdf(true)}
+            disabled={exporting || loading}
+            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-60"
+          >
+            <Printer className="w-4 h-4" /> Print
           </button>
           <button
             type="button"

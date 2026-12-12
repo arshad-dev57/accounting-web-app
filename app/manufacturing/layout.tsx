@@ -6,7 +6,6 @@ import React, { useEffect, useMemo } from 'react';
 import { Factory } from 'lucide-react';
 import { ModuleChrome } from '../../components/ModuleChrome';
 import type { ModuleTopNavGroup } from '../../components/ModuleTopNav';
-import LocationSelect from '../../components/LocationSelect';
 import { LocationProvider } from '@/lib/location-context';
 import { FiscalYearProvider } from '@/lib/fiscal-year-context';
 import { usePermissions } from '@/lib/usePermissions';
@@ -86,7 +85,6 @@ function ManufacturingShell({ children }: { children: React.ReactNode }) {
       icon={<Factory className="w-5 h-5 text-[#014582]" />}
       sidebar={<MfgSidebar workspaceSlug={workspaceSlug} />}
       topGroups={topGroups}
-      headerRightExtra={<LocationSelect entityLabel="Warehouse" />}
       contentClassName="flex-1 p-6"
     >
       {children}

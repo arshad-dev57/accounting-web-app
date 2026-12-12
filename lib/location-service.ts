@@ -139,19 +139,19 @@ function unwrapList(payload: any): Location[] {
     .filter((l): l is Location => !!l);
 }
 
-const LOCATIONS_TTL_MS = 30 * 60 * 1000;
 const LOCATIONS_TS_KEY = 'cached_locations_ts';
 let locationsInflight: Promise<Location[]> | null = null;
 
-function locationsCacheFresh(): boolean {
-  if (typeof window === 'undefined') return false;
-  const ts = Number(localStorage.getItem(LOCATIONS_TS_KEY) || 0);
-  return ts > 0 && Date.now() - ts < LOCATIONS_TTL_MS && getCachedLocations().length > 0;
-}
-
 export const locationService = {
+  /**
+   * Prefer localStorage forever until force refresh / company switch / empty cache.
+   * Stops warehouse dropdown from hitting the API on every module visit.
+   */
   list: async (force = false): Promise<Location[]> => {
-    if (!force && locationsCacheFresh()) return getCachedLocations();
+    if (!force) {
+      const cached = getCachedLocations();
+      if (cached.length) return cached;
+    }
     if (!force && locationsInflight) return locationsInflight;
 
     locationsInflight = (async () => {

@@ -28,11 +28,14 @@ import {
   Receipt as ReceiptIcon, Briefcase, DollarSign as DollarSignIcon,
   Home as HomeIcon, Bolt, Users as UsersIcon, Megaphone, Package, Plane, Utensils,
   Shield as Security, Wrench as Build, Monitor as Computer, Receipt as ReceiptIcon2,
-  UserCircle, PhoneCall, Mail as MailIcon
+  UserCircle, PhoneCall, Mail as MailIcon, Settings
 } from 'lucide-react';
-import { accountsReceivableService, Customer, Summary, BankAccount, Invoice } from '../../api/account-recievables/route';
+import { accountsReceivableService, buildStandardReceivablesPdf, Customer, Summary, BankAccount, Invoice } from '../../api/account-recievables/route';
 import { toast } from 'react-hot-toast';
 import { useCurrency } from '../../../lib/currency-context';
+import { useCompanyOptional } from '../../../lib/company-context';
+import PDFService from '../../../lib/pdf-service';
+import { requestBalanceSheetLayout } from '../../../lib/balance-sheet-layout-settings';
 
 // ─── TYPES ─────────────────────────────────────────────────────
 
@@ -73,7 +76,9 @@ export default function AccountsReceivablePage() {
   const [showAddCustomerForm, setShowAddCustomerForm] = useState(false);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
 
-  const { symbol: currencySymbol } = useCurrency();
+  const { symbol: currencySymbol, code: currencyCode } = useCurrency();
+  const companyCtx = useCompanyOptional();
+  const [exporting, setExporting] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const statusOptions = ['All', 'Active', 'Overdue'];
@@ -290,6 +295,49 @@ export default function AccountsReceivablePage() {
     return new Date(date).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
   };
 
+  const exportPdf = async (print: boolean) => {
+    setExporting(true);
+    const filters = { status: filter.status, search: searchTerm.trim(), asOf: new Date().toISOString() };
+    const buildPdf = async () => {
+      const query = { search: filters.search || undefined, filter: filters.status !== 'All' ? filters.status : undefined };
+      const [layout, firstPage] = await Promise.all([
+        requestBalanceSheetLayout(),
+        accountsReceivableService.getCustomers({ ...query, page: 1, limit: 100 }),
+      ]);
+      const records = new Map(firstPage.data.map((customer) => [customer.id, customer]));
+      for (let page = 2; records.size < firstPage.pagination.total && page <= firstPage.pagination.pages; page += 1) {
+        const next = await accountsReceivableService.getCustomers({ ...query, page, limit: 100 });
+        for (const customer of next.data) records.set(customer.id, customer);
+      }
+      if (records.size < firstPage.pagination.total) {
+        throw new Error('Could not load all matching customers. Please retry.');
+      }
+      const matching = Array.from(records.values());
+      if (layout === 'standard') {
+        return buildStandardReceivablesPdf(matching, summary, filters.status, filters.search, currencySymbol);
+      }
+      const [{ generateReceivablesPdf }, { loadPdfBranding, getDisplayCompanyName }] = await Promise.all([
+        import('../../../lib/pdf-accounting-reports'),
+        import('../../../lib/pdf-branding'),
+      ]);
+      const branding = await loadPdfBranding();
+      return generateReceivablesPdf(matching, filters, layout, {
+        company: companyCtx?.activeCompany?.name || getDisplayCompanyName(branding),
+        currency: currencyCode,
+        showPageNumbers: branding.showPageNumbers,
+      });
+    };
+
+    try {
+      if (print) await PDFService.printPdfFrom(async () => (await buildPdf()).output('blob'));
+      else (await buildPdf()).save(`accounts_receivable_${filters.asOf.slice(0, 10)}.pdf`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not export Accounts Receivable');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   // ─── RENDER ──────────────────────────────────────────────────
 
   return (
@@ -344,6 +392,20 @@ export default function AccountsReceivablePage() {
               >
                 <RefreshCw className={`w-4 h-4 text-gray-500 ${loading ? 'animate-spin' : ''}`} />
               </button>
+              <button type="button" onClick={() => exportPdf(false)} disabled={loading || exporting}
+                className="rounded-lg border border-gray-200 p-2 hover:bg-gray-50 disabled:opacity-50"
+                title="Download PDF" aria-label="Download PDF">
+                <FileText className="w-4 h-4 text-red-500" />
+              </button>
+              <button type="button" onClick={() => exportPdf(true)} disabled={loading || exporting}
+                className="rounded-lg border border-gray-200 p-2 hover:bg-gray-50 disabled:opacity-50"
+                title="Print Accounts Receivable" aria-label="Print Accounts Receivable">
+                <Printer className="w-4 h-4 text-[#014582]" />
+              </button>
+              <Link href="/settings/balance-sheet-layout" className="rounded-lg border border-gray-200 p-2 hover:bg-gray-50"
+                title="Financial report layouts" aria-label="Financial report layouts">
+                <Settings className="w-4 h-4 text-gray-500" />
+              </Link>
               <button
                 onClick={() => setShowAddCustomerForm(true)}
                 className="flex items-center gap-1 md:gap-2 px-3 md:px-4 py-1.5 md:py-2 bg-[#014582] text-white rounded-lg text-xs md:text-sm font-semibold hover:bg-[#01366a] transition-all shadow-lg shadow-[#014582]/25"

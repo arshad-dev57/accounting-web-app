@@ -169,7 +169,9 @@ export const GLOBAL_SEARCH_PAGES: GlobalSearchPage[] = [
   { path: '/accounting/fiscal-years', label: 'Fiscal Years', group: 'accounting', module: 'accounting', permission: 'settings', keywords: ['period', 'year close'] },
   { path: '/settings/currency', label: 'Currency Settings', group: 'settings', module: 'settings', keywords: ['exchange rate', 'forex', 'display currency', 'conversion', 'currency master'] },
   { path: '/settings/pdf-reports', label: 'PDF Reports', group: 'settings', module: 'settings', keywords: ['download reports', 'print', 'letterhead', 'pdf branding'] },
+  { path: '/settings/balance-sheet-layout', label: 'Financial Report Layout', group: 'settings', module: 'settings', keywords: ['balance sheet', 'profit and loss', 'accounts receivable', 'financial statement', 'print', 'pdf'] },
   { path: '/settings/purchase-layout', label: 'Purchase Layout', group: 'settings', module: 'settings', keywords: ['purchase order', 'goods receiving note', 'GRN', 'purchase invoice', 'print'] },
+  { path: '/settings/sales-layout', label: 'Sales Layout', group: 'settings', module: 'settings', keywords: ['sales order', 'delivery note', 'sales invoice', 'sales return', 'print'] },
   { path: '/settings/quotation-design', label: 'Quotation Design', group: 'settings', module: 'settings', keywords: ['quotation letterhead', 'quotation bank', 'GST NTN quotation print'] },
   // ============================== Sales ==============================
   { path: '/sales/dashboard', label: 'Sales Dashboard', group: 'sales', module: 'sales', permission: 'dashboard', keywords: ['overview'] },

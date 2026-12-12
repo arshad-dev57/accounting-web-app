@@ -56,6 +56,8 @@ export type SalesTaxInvoiceInput = {
   signature?: string;
   generatedAt?: Date;
   purchase?: {
+    companyParty?: 'supplier' | 'buyer';
+    leftPartyLabel?: string;
     buyerLabel: string;
     references: string[][];
     table: Pick<UserOptions, 'head' | 'body' | 'columnStyles'>;
@@ -103,7 +105,7 @@ function resolveLogoSrc(raw?: string) {
   return raw;
 }
 
-async function loadImageDataUrl(src: string): Promise<string | null> {
+export async function loadImageDataUrl(src: string): Promise<string | null> {
   if (!src) return null;
   if (src.startsWith('data:')) return src;
   try {
@@ -193,7 +195,6 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   const signatureData = input.signature ? await loadImageDataUrl(resolveLogoSrc(input.signature)) : null;
   const purchase = input.purchase;
   const fbrEnabled = !purchase && input.fbrEnabled === true;
-  const fbrLogoData = fbrEnabled ? await loadImageDataUrl(FBR_LOGO_PATH) : null;
 
   // ── Header: logo + company (left) — logo keeps natural aspect ratio ──
   const headerTop = y;
@@ -214,7 +215,7 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   }
 
   const companyX = purchase && !purchase.showLogo ? margin : margin + logoSlotW + 4;
-  const company = purchase ? input.billTo : input.supplier;
+  const company = purchase && purchase.companyParty !== 'supplier' ? input.billTo : input.supplier;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   const companyNames = purchase
@@ -260,7 +261,7 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
         partyLines(doc, input.billTo, half - 6).length
       ) * 5.5)
     : 42;
-  drawPartyBox(doc, margin, y, half, partyH, 'SUPPLIER', input.supplier);
+  drawPartyBox(doc, margin, y, half, partyH, purchase?.leftPartyLabel || 'SUPPLIER', input.supplier);
   drawPartyBox(doc, margin + half, y, half, partyH, purchase?.buyerLabel || 'BILL TO', input.billTo);
   y += partyH + 6;
 
@@ -400,52 +401,8 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   y += footBoxH + 8;
   if (longPurchaseComments) drawPurchaseDetails([['Comments', comments]]);
 
-  // ── FBR footer (only when enabled) ──
-  if (fbrEnabled) {
-    const fbrNo =
-      (input.fbrInvoiceNumber && String(input.fbrInvoiceNumber).trim()) ||
-      `${String(input.invoiceNumber || 'INV').replace(/\W/g, '').toUpperCase().padEnd(8, '0').slice(0, 8)}${Date.now().toString().slice(-10)}XXXXXXXXXXXXXXXXXXXXXXXX`.slice(0, 42);
+  if (fbrEnabled) y = await drawSalesFbrFooter(doc, input, y);
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.text(`FBR Invoice Number ${fbrNo}`, pageW / 2, y, { align: 'center' });
-    y += 4;
-
-    const qrPayload = `FBR:${fbrNo}|INV:${input.invoiceNumber}|DATE:${formatDateShort(input.invoiceDate)}`;
-    let qrDataUrl: string | null = null;
-    try {
-      qrDataUrl = await QRCode.toDataURL(qrPayload, {
-        margin: 0,
-        width: 120,
-        errorCorrectionLevel: 'M',
-      });
-    } catch {
-      qrDataUrl = null;
-    }
-
-    const badgeX = pageW / 2 - 36;
-    if (fbrLogoData) {
-      try {
-        doc.addImage(fbrLogoData, 'PNG', badgeX, y, 42, 18);
-      } catch {
-        drawFbrBadgeFallback(doc, badgeX, y);
-      }
-    } else {
-      drawFbrBadgeFallback(doc, badgeX, y);
-    }
-
-    if (qrDataUrl) {
-      try {
-        doc.addImage(qrDataUrl, 'PNG', pageW / 2 + 10, y - 1, 20, 20);
-      } catch {
-        doc.rect(pageW / 2 + 10, y - 1, 20, 20);
-      }
-    } else {
-      doc.rect(pageW / 2 + 10, y - 1, 20, 20);
-    }
-
-    y += 24;
-  }
 
   if (purchase) {
     const pages = doc.getNumberOfPages();
@@ -473,6 +430,57 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   doc.setTextColor(0);
 
   return doc;
+}
+
+export async function drawSalesFbrFooter(
+  doc: jsPDF,
+  input: Pick<SalesTaxInvoiceInput, 'invoiceNumber' | 'invoiceDate' | 'fbrInvoiceNumber'>,
+  y: number
+) {
+  const pageW = doc.internal.pageSize.getWidth();
+  const fbrLogoData = await loadImageDataUrl(FBR_LOGO_PATH);
+  const fbrNo =
+    (input.fbrInvoiceNumber && String(input.fbrInvoiceNumber).trim()) ||
+    `${String(input.invoiceNumber || 'INV').replace(/\W/g, '').toUpperCase().padEnd(8, '0').slice(0, 8)}${Date.now().toString().slice(-10)}XXXXXXXXXXXXXXXXXXXXXXXX`.slice(0, 42);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`FBR Invoice Number ${fbrNo}`, pageW / 2, y, { align: 'center' });
+  y += 4;
+
+  const qrPayload = `FBR:${fbrNo}|INV:${input.invoiceNumber}|DATE:${formatDateShort(input.invoiceDate)}`;
+  let qrDataUrl: string | null = null;
+  try {
+    qrDataUrl = await QRCode.toDataURL(qrPayload, {
+      margin: 0,
+      width: 120,
+      errorCorrectionLevel: 'M',
+    });
+  } catch {
+    qrDataUrl = null;
+  }
+
+  const badgeX = pageW / 2 - 36;
+  if (fbrLogoData) {
+    try {
+      doc.addImage(fbrLogoData, 'PNG', badgeX, y, 42, 18);
+    } catch {
+      drawFbrBadgeFallback(doc, badgeX, y);
+    }
+  } else {
+    drawFbrBadgeFallback(doc, badgeX, y);
+  }
+
+  if (qrDataUrl) {
+    try {
+      doc.addImage(qrDataUrl, 'PNG', pageW / 2 + 10, y - 1, 20, 20);
+    } catch {
+      doc.rect(pageW / 2 + 10, y - 1, 20, 20);
+    }
+  } else {
+    doc.rect(pageW / 2 + 10, y - 1, 20, 20);
+  }
+  return y + 24;
 }
 
 function pickTaxId(...values: Array<string | null | undefined>) {
@@ -664,7 +672,7 @@ export function buildSalesTaxDeliveryInput(
   const { supplier, billTo } = partyFromDoc(merged, company);
 
   // Prefer order line prices when delivery lines have no price
-  const orderItemsByProduct = new Map(
+  const orderItemsByProduct = new Map<string, { unitPrice?: number; discount?: number; taxRate?: number; productName?: string; hsCode?: string }>(
     (order.items || []).map((oi: any) => [String(oi.productId || oi.id), oi])
   );
   const rawItems = (delivery.items || []).map((item: any) => {
@@ -702,7 +710,7 @@ export function buildSalesTaxDeliveryInput(
   };
 }
 
-async function prepareSalesTaxDoc(
+export async function prepareSalesTaxInput(
   builder: (
     doc: any,
     company: CompanyTaxInfo,
@@ -726,6 +734,11 @@ async function prepareSalesTaxDoc(
       ...extrasOverride,
     }
   );
+  return { input, branding };
+}
+
+async function prepareSalesTaxDoc(...args: Parameters<typeof prepareSalesTaxInput>) {
+  const { input } = await prepareSalesTaxInput(...args);
   return generateSalesTaxInvoicePdf(input);
 }
 

@@ -26,6 +26,7 @@ export const LOGOUT_STORAGE_KEYS = [
   'app_currency_symbol',
   'pdf_report_settings',
   'purchase_print_settings',
+  'sales_print_layout',
   'quotation_settings',
   'pos_settings_v1',
   'pos_offline_queue_v1',

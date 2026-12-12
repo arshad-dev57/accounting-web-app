@@ -46,6 +46,10 @@ import {
   purchasesViewHostConfig,
 } from '../../lib/module-view-host/registries';
 import { keepAliveNavProps } from '../../lib/module-view-host/nav-props';
+import {
+  crossModuleNavProps,
+  moduleEntryHref,
+} from '../../lib/module-view-host/cross-module-nav';
 import { useSidebarCollapsed } from '../../lib/sidebar-collapse';
 import { useCompanyBusinessConfig } from '../../lib/company-business-config';
 
@@ -340,8 +344,9 @@ function PurchasesSidebar() {
         )}
 
         <Link
-          href="/dashboard"
+          href={moduleEntryHref('/dashboard')}
           title="Main Dashboard"
+          {...crossModuleNavProps('/dashboard')}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
         >
           <Home className="w-5 h-5" />
@@ -350,8 +355,9 @@ function PurchasesSidebar() {
 
         {(isAdmin || hasModuleAccess('crm') || hasModuleAccess('sales')) && (
           <Link
-            href="/crm/dashboard"
+            href={moduleEntryHref('/crm/dashboard')}
             title="CRM & Leads"
+            {...crossModuleNavProps('/crm/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/60 hover:text-white hover:bg-white/5"
           >
             <Users className="w-5 h-5 text-emerald-400" />
@@ -361,8 +367,9 @@ function PurchasesSidebar() {
 
         {isAdmin || hasModuleAccess('warehouse') && (
           <Link
-            href="/warehouse/dashboard"
+            href={moduleEntryHref('/warehouse/dashboard')}
             title="Inventory"
+            {...crossModuleNavProps('/warehouse/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <Warehouse className="w-5 h-5" />
@@ -372,8 +379,9 @@ function PurchasesSidebar() {
 
         {isAdmin || hasModuleAccess('accounting') && (
           <Link
-            href="/accounting/dashboard"
+            href={moduleEntryHref('/accounting/dashboard')}
             title="Accounting"
+            {...crossModuleNavProps('/accounting/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <Building2 className="w-5 h-5" />
@@ -383,8 +391,9 @@ function PurchasesSidebar() {
 
         {isAdmin || hasModuleAccess('sales') && (
           <Link
-            href="/sales/dashboard"
+            href={moduleEntryHref('/sales/dashboard')}
             title="Sales"
+            {...crossModuleNavProps('/sales/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <ShoppingCart className="w-5 h-5" />

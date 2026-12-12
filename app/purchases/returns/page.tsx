@@ -20,6 +20,7 @@ import {
   Edit3, File, Printer, Download,
   Receipt, Save, Undo, Boxes, PackageX
 } from 'lucide-react';
+import PDFService from '../../../lib/pdf-service';
 import { purchaseReturnService, PurchaseReturnModel, PurchaseReturnStats, Supplier, GRNForReturn, InvoiceForReturn, ReturnItemForForm } from '../../api/purchasereturns/route';
 
 function computeSelectedReturnQty(item: ReturnItemForForm) {
@@ -552,6 +553,19 @@ export default function PurchaseReturnsPage() {
     }
   };
 
+  const exportReturn = async (id: string, print = false) => {
+    const loadDocument = async () => ({
+      kind: 'return' as const,
+      data: await purchaseReturnService.getReturnById(id),
+    });
+    try {
+      if (print) await PDFService.printPurchaseDocumentPDF(loadDocument);
+      else await PDFService.downloadPurchaseDocumentPDF(await loadDocument());
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Could not export purchase return');
+    }
+  };
+
   const viewReturnDetail = (returnItem: PurchaseReturnModel) => {
     setViewingReturn(returnItem);
   };
@@ -807,6 +821,16 @@ export default function PurchaseReturnsPage() {
                             >
                               <Eye className="w-3.5 h-3.5 md:w-4 md:h-4" />
                             </button>
+                            <button type="button" onClick={() => exportReturn(returnItem.id, true)}
+                              className="p-1 md:p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg"
+                              title="Print return" aria-label="Print return">
+                              <Printer className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                            </button>
+                            <button type="button" onClick={() => exportReturn(returnItem.id)}
+                              className="p-1 md:p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg"
+                              title="Download return PDF" aria-label="Download return PDF">
+                              <Download className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                            </button>
                             {returnItem.canProcess && (
                               <button
                                 onClick={() => handleProcessReturn(returnItem.id)}
@@ -913,6 +937,7 @@ export default function PurchaseReturnsPage() {
           returnItem={viewingReturn}
           onClose={() => setViewingReturn(null)}
           onProcess={handleProcessReturn}
+          onExport={exportReturn}
           onCancel={(id: string) => {
             setReturnToActOn(id);
             setShowCancelConfirm(true);
@@ -984,6 +1009,7 @@ function ReturnDetailModal({
   returnItem,
   onClose,
   onProcess,
+  onExport,
   onCancel,
   onDelete,
   formatCurrency,
@@ -1071,6 +1097,17 @@ function ReturnDetailModal({
                 </div>
               ))}
             </div>
+          </div>
+
+          <div className="border-t border-gray-100 pt-4 mt-4 flex flex-wrap gap-3">
+            <button type="button" onClick={() => onExport(returnItem.id, true)}
+              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold text-[#014582] hover:bg-blue-50">
+              <Printer className="h-4 w-4" /> Print
+            </button>
+            <button type="button" onClick={() => onExport(returnItem.id)}
+              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold text-[#014582] hover:bg-blue-50">
+              <Download className="h-4 w-4" /> Download PDF
+            </button>
           </div>
 
           {/* Action Buttons */}

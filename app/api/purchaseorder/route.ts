@@ -9,12 +9,16 @@ export interface PurchaseOrderModel {
   supplierEmail?: string;
   supplierPhone?: string;
   supplierAddress?: string;
+  location?: { name: string; address?: string | null } | null;
+  creator?: { firstName?: string; lastName?: string } | null;
   supplier?: {
     name?: string;
     address?: string | null;
     phone?: string | null;
     gstNumber?: string | null;
+    paymentTerms?: string | null;
     taxId?: string | null;
+    code?: string | null;
   } | null;
   status: 'Draft' | 'Sent' | 'Approved' | 'Cancelled';
   subtotal: number;
@@ -77,7 +81,7 @@ export interface PurchaseOrderItem {
   taxRate: number;
   taxAmount?: number;
   hsCode?: string | null;
-  product?: { name?: string; sku?: string; hsCode?: string | null } | null;
+  product?: { name?: string; sku?: string; hsCode?: string | null; stockUnitName?: string } | null;
   lineTotal: number;
   createdAt: string;
   updatedAt: string;

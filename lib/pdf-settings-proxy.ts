@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { backendProxyHeaders } from './company-api-headers';
 
 const API_BASE_URL = process.env.API_URL || 'https://account-backend-five.vercel.app';
 
@@ -10,7 +11,7 @@ function getToken(request: NextRequest) {
   );
 }
 
-export async function getPdfSettings(request: NextRequest, purchase = false) {
+export async function getPdfSettings(request: NextRequest, scope?: 'purchase' | 'sales-layout' | 'balance-sheet-layout') {
   try {
     const token = getToken(request);
     if (!token) {
@@ -20,12 +21,13 @@ export async function getPdfSettings(request: NextRequest, purchase = false) {
       );
     }
 
-    const response = await fetch(`${API_BASE_URL}/api/pdf-report-settings${purchase ? '/purchase' : ''}`, {
+    const response = await fetch(`${API_BASE_URL}/api/pdf-report-settings${scope ? `/${scope}` : ''}`, {
       method: 'GET',
       cache: 'no-store',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
+        ...(scope === 'balance-sheet-layout' ? backendProxyHeaders(request).headers : {}),
       },
     });
 
@@ -40,7 +42,7 @@ export async function getPdfSettings(request: NextRequest, purchase = false) {
   }
 }
 
-export async function putPdfSettings(request: NextRequest, purchase = false) {
+export async function putPdfSettings(request: NextRequest, scope?: 'purchase' | 'sales-layout' | 'balance-sheet-layout') {
   try {
     const token = getToken(request);
     if (!token) {
@@ -56,6 +58,10 @@ export async function putPdfSettings(request: NextRequest, purchase = false) {
       Authorization: `Bearer ${token}`,
     };
 
+    if (scope === 'balance-sheet-layout') {
+      const companyId = backendProxyHeaders(request).headers['X-Company-Id'];
+      if (companyId) headers['X-Company-Id'] = companyId;
+    }
     if (contentType.includes('multipart/form-data')) {
       // Forward multipart as-is (logo / signature uploads)
       body = await request.formData();
@@ -69,7 +75,7 @@ export async function putPdfSettings(request: NextRequest, purchase = false) {
       body = form;
     }
 
-    const response = await fetch(`${API_BASE_URL}/api/pdf-report-settings${purchase ? '/purchase' : ''}`, {
+    const response = await fetch(`${API_BASE_URL}/api/pdf-report-settings${scope ? `/${scope}` : ''}`, {
       method: 'PUT',
       headers,
       body,

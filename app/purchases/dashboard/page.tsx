@@ -37,6 +37,12 @@ import { useFiscalYear } from '../../../lib/fiscal-year-context';
 import { getStoredFiscalYearId } from '../../../lib/fiscal-year-service';
 import { browserCompanyAuthHeaders } from '../../../lib/company-api-headers';
 import { useCompanyOptional } from '../../../lib/company-context';
+import {
+  buildDashboardCacheKey,
+  DASHBOARD_CACHE_TTL_MS,
+  readDashboardCache,
+  writeDashboardCache,
+} from '../../../lib/dashboard-cache';
 import DashboardHeroBanner, {
   heroChipClass,
   heroIconBtnClass,
@@ -147,12 +153,38 @@ export default function PurchasesDashboardPage() {
   const [period, setPeriod] = useState('year');
   const { selectedFiscalYearId, selectedFiscalYear } = useFiscalYear();
 
-  const fetchDashboard = async (p = period, options?: { refresh?: boolean }) => {
-    try {
-      if (options?.refresh) setRefreshing(true);
-      else setLoading(true);
+  const makeCacheKey = (p: string) =>
+    buildDashboardCacheKey({
+      module: 'purchases',
+      period: p,
+      fiscalYearId: selectedFiscalYearId || getStoredFiscalYearId(),
+      companyId: companyCtx?.activeCompanyId,
+    });
 
-      const fyId = selectedFiscalYearId || getStoredFiscalYearId() || '';
+  const fetchDashboard = async (
+    p = period,
+    options?: { refresh?: boolean; force?: boolean }
+  ) => {
+    const fyId = selectedFiscalYearId || getStoredFiscalYearId() || '';
+    const cacheKey = makeCacheKey(p);
+    const cached = readDashboardCache<DashboardData>(cacheKey, DASHBOARD_CACHE_TTL_MS);
+
+    if (cached && !options?.force) {
+      setData(cached.data);
+      setLoading(false);
+      if (cached.fresh && !options?.refresh) {
+        setRefreshing(false);
+        return;
+      }
+      setRefreshing(true);
+    }
+
+    try {
+      if (!cached) {
+        if (options?.refresh) setRefreshing(true);
+        else setLoading(true);
+      }
+
       const qs = new URLSearchParams({ period: p });
       if (fyId) qs.set('fiscalYearId', fyId);
 
@@ -162,9 +194,10 @@ export default function PurchasesDashboardPage() {
       const result = await response.json();
       if (result.success && result.data) {
         setData(result.data);
+        writeDashboardCache(cacheKey, result.data);
       } else {
         console.error('Purchases dashboard error:', result.message || response.status);
-        setData(result.data || null);
+        if (!cached) setData(result.data || null);
       }
     } catch (e) {
       console.error('Failed to load purchases dashboard:', e);
@@ -175,7 +208,7 @@ export default function PurchasesDashboardPage() {
   };
 
   useEffect(() => {
-    fetchDashboard(period);
+    void fetchDashboard(period);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedFiscalYearId, companyCtx?.activeCompanyId]);
 
@@ -183,7 +216,19 @@ export default function PurchasesDashboardPage() {
     if (loading || refreshing) return;
     setPeriodLabel(label);
     setPeriod(value);
-    fetchDashboard(value);
+    const cacheKey = makeCacheKey(value);
+    const cached = readDashboardCache<DashboardData>(cacheKey, DASHBOARD_CACHE_TTL_MS);
+    if (cached?.fresh) {
+      setData(cached.data);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    if (cached) {
+      setData(cached.data);
+      setLoading(false);
+    }
+    void fetchDashboard(value, { refresh: true });
   };
 
   const orders = data?.orders;
@@ -309,7 +354,7 @@ export default function PurchasesDashboardPage() {
             ))}
             <button
               type="button"
-              onClick={() => fetchDashboard(period, { refresh: true })}
+              onClick={() => fetchDashboard(period, { refresh: true, force: true })}
               disabled={isBusy}
               className={heroIconBtnClass()}
               aria-label="Refresh dashboard"

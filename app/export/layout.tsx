@@ -5,7 +5,6 @@ export const dynamic = 'force-dynamic';
 import React from 'react';
 import { Send } from 'lucide-react';
 import { ModuleChrome } from '../../components/ModuleChrome';
-import LocationSelect from '../../components/LocationSelect';
 import { LocationProvider } from '../../lib/location-context';
 import { FiscalYearProvider } from '../../lib/fiscal-year-context';
 import { CurrencyProvider } from '../../lib/currency-context';
@@ -26,7 +25,6 @@ export default function ExportLayout({ children }: { children: React.ReactNode }
             icon={<Send className="w-5 h-5 text-[#014582]" />}
             sidebar={<ExportSidebar />}
             topGroups={topGroups}
-            headerRightExtra={<LocationSelect entityLabel="Location" />}
             mainClassName="bg-[#f8fafc]"
             contentClassName="flex-1 p-4 sm:p-6 overflow-y-auto"
           >

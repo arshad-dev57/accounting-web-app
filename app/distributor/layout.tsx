@@ -26,6 +26,10 @@ import { performLogout } from '@/lib/auth-logout';
 import { CollapsibleSidebar } from '../../components/CollapsibleSidebar';
 import { ModuleChrome } from '../../components/ModuleChrome';
 import { useSidebarCollapsed } from '../../lib/sidebar-collapse';
+import {
+  crossModuleNavProps,
+  moduleEntryHref,
+} from '../../lib/module-view-host/cross-module-nav';
 
 const NAV_ITEMS = [
   { label: 'Dashboard', path: '/distributor/dashboard', icon: LayoutDashboard },
@@ -88,19 +92,39 @@ function DistributorSidebar() {
             Connected Modules
           </p>
         )}
-        <Link href="/dashboard" title="Main Dashboard" className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/5">
+        <Link
+          href={moduleEntryHref('/dashboard')}
+          title="Main Dashboard"
+          {...crossModuleNavProps('/dashboard')}
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/5"
+        >
           <Home className="w-4 h-4" />
           <span className="sidebar-expanded-only">Main Dashboard</span>
         </Link>
-        <Link href="/sales" title="Sales Engine" className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/5">
+        <Link
+          href={moduleEntryHref('/sales/dashboard')}
+          title="Sales Engine"
+          {...crossModuleNavProps('/sales/dashboard')}
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/5"
+        >
           <ShoppingCart className="w-4 h-4" />
           <span className="sidebar-expanded-only">Sales Engine</span>
         </Link>
-        <Link href="/warehouse/dashboard" title="Inventory" className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/5">
+        <Link
+          href={moduleEntryHref('/warehouse/dashboard')}
+          title="Inventory"
+          {...crossModuleNavProps('/warehouse/dashboard')}
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/5"
+        >
           <Warehouse className="w-4 h-4" />
           <span className="sidebar-expanded-only">Inventory</span>
         </Link>
-        <Link href="/accounting/dashboard" title="Accounting" className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/5">
+        <Link
+          href={moduleEntryHref('/accounting/dashboard')}
+          title="Accounting"
+          {...crossModuleNavProps('/accounting/dashboard')}
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/5"
+        >
           <Building2 className="w-4 h-4" />
           <span className="sidebar-expanded-only">Accounting</span>
         </Link>

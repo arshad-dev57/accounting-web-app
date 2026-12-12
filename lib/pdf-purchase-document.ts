@@ -1,20 +1,24 @@
 import type { GoodsReceivingModel } from '../app/api/goodsrecieving/route';
 import type { PurchaseInvoiceModel } from '../app/api/purchaseinvoice/route';
+import type { PurchaseReturnModel } from '../app/api/purchasereturns/route';
 import type { PurchaseOrderModel } from '../app/api/purchaseorder/route';
 import type { CompanyInfo } from './pdf-generator';
 import { formatPartyAddress, resolveSupplierPrintAddress, sanitizeInvoiceNotes } from './pdf-generator';
+import { generateCommercialReportLayout } from './pdf-commercial-report';
 import { generateSalesTaxInvoicePdf } from './pdf-sales-tax-invoice';
-import { loadPurchasePrintSettingsForPrint, type PurchasePrintSettings } from './purchase-print-settings';
+import { loadPurchasePrintSettingsForPrint, type PurchasePrintLayout, type PurchasePrintSettings } from './purchase-print-settings';
 
 export type PurchaseDocument =
   | { kind: 'order'; data: PurchaseOrderModel }
   | { kind: 'receipt'; data: GoodsReceivingModel }
-  | { kind: 'invoice'; data: PurchaseInvoiceModel };
+  | { kind: 'invoice'; data: PurchaseInvoiceModel }
+  | { kind: 'return'; data: PurchaseReturnModel };
 
 const DOCUMENT_FORMAT = {
   order: { title: 'Purchase Order', numberLabel: 'PO No', buyerLabel: 'BUYER' },
   receipt: { title: 'Goods Receiving Note', numberLabel: 'GRN No', buyerLabel: 'RECEIVED BY' },
   invoice: { title: 'Purchase Invoice', numberLabel: 'Invoice No', buyerLabel: 'BILL TO' },
+  return: { title: 'Purchase Return', numberLabel: 'Return No', buyerLabel: 'RETURNED BY' },
 };
 
 type ProductFields = {
@@ -32,6 +36,14 @@ function displayDate(value?: string | null) {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-GB');
+}
+
+function reportDate(value?: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric',
+  });
 }
 
 function documentDetails(document: PurchaseDocument) {
@@ -57,6 +69,20 @@ function documentDetails(document: PurchaseDocument) {
         ['PO No', receipt.purchaseOrderNumbers || receipt.purchaseOrderNumber],
         ['Received By', receipt.receivedBy],
         ['Status', receipt.status],
+      ],
+      terms: '',
+    };
+  }
+  if (document.kind === 'return') {
+    const returned = document.data;
+    return {
+      number: returned.returnNumber,
+      date: returned.returnDate,
+      references: [
+        ['GRN No', returned.grnNumber],
+        ['Invoice No', returned.purchaseInvoiceNumber],
+        ['Return Reason', returned.returnReason],
+        ['Status', returned.status],
       ],
       terms: '',
     };
@@ -162,27 +188,36 @@ function receiptAmounts(receipt: GoodsReceivingModel) {
     },
     summary,
     currency: '',
+    commercialItems: undefined,
   };
 }
 
-function purchaseAmounts(document: Exclude<PurchaseDocument, { kind: 'receipt' }>) {
+function purchaseAmounts(document: Extract<PurchaseDocument, { kind: 'order' | 'invoice' }>) {
   const data = document.data;
   const invoice = document.kind === 'invoice' ? document.data : undefined;
   const order = document.kind === 'order' ? document.data : undefined;
   const currency = data.currency?.code || 'PKR';
   const decimals = data.currency?.decimalPlaces ?? 2;
   const amount = (value?: number) => formatAmount(value, decimals);
-  const lines = (data.items || []).map((item, index) => {
+  const items = (data.items || []).map((item, index) => {
     const quantity = Number(item.quantity) || 0;
     const price = Number(item.unitPrice) || 0;
     const value = quantity * price * (1 - (Number(item.discount) || 0) / 100);
     const rate = Number(item.taxRate) || 0;
     const tax = item.taxAmount == null ? value * rate / 100 : Number(item.taxAmount);
-    return [
-      String(index + 1), description(item), item.hsCode || item.product?.hsCode || '',
-      String(quantity), amount(price), amount(value), `${rate}%`, amount(tax),
-      amount(item.lineTotal ?? value + tax),
-    ];
+    return {
+      number: String(index + 1),
+      sku: item.sku || item.product?.sku || '',
+      name: description(item),
+      hsCode: item.hsCode || item.product?.hsCode || '',
+      quantity: String(quantity),
+      unit: item.product?.stockUnitName || '',
+      price: amount(price),
+      value: amount(value),
+      rate: `${rate}%`,
+      tax: amount(tax),
+      total: amount(item.lineTotal ?? value + tax),
+    };
   });
   const adjustments: Array<[string, number | undefined]> = [
     ['Discount', order?.totalDiscount ?? invoice?.discountTotal],
@@ -202,7 +237,10 @@ function purchaseAmounts(document: Exclude<PurchaseDocument, { kind: 'receipt' }
   return {
     table: {
       head: [['#', 'Description', 'HS Code', 'Qty', 'Price', 'Value', 'Rate %', 'Tax Amount', 'Line Total']],
-      body: lines,
+      body: items.map((item) => [
+        item.number, item.name, item.hsCode, item.quantity, item.price,
+        item.value, item.rate, item.tax, item.total,
+      ]),
       columnStyles: {
         0: { cellWidth: 8 },
         3: { halign: 'right' as const },
@@ -215,6 +253,71 @@ function purchaseAmounts(document: Exclude<PurchaseDocument, { kind: 'receipt' }
     },
     summary,
     currency,
+    commercialItems: items,
+  };
+}
+
+function returnAmounts(data: PurchaseReturnModel) {
+  const currency = data.currency?.code || 'PKR';
+  const decimals = data.currency?.decimalPlaces ?? 2;
+  return {
+    table: {
+      head: [['#', 'Material', 'Description', 'Returned', 'Unit', 'Unit Price', 'Amount', 'Condition']],
+      body: (data.items || []).map((item, index) => [
+        String(index + 1),
+        item.sku || '',
+        [description(item), item.returnReason, sanitizeInvoiceNotes(item.notes)].filter(Boolean).join('\n'),
+        String(item.returnQuantity),
+        item.product?.stockUnitName || '',
+        formatAmount(item.unitPrice, decimals),
+        formatAmount(item.lineTotal ?? item.unitPrice * item.returnQuantity, decimals),
+        item.condition || '',
+      ]),
+      columnStyles: {
+        0: { cellWidth: 8 },
+        3: { halign: 'right' as const },
+        5: { halign: 'right' as const },
+        6: { halign: 'right' as const },
+      },
+    },
+    summary: [
+      ['Total Returned', String(data.totalReturnQty ?? data.items?.reduce((sum, item) => sum + item.returnQuantity, 0) ?? 0)],
+      ['Total Return Value', formatAmount(data.grandTotal ?? data.returnAmount, decimals)],
+    ],
+    currency,
+    commercialItems: undefined,
+  };
+}
+
+function commercialReportTable(
+  layout: Exclude<PurchasePrintLayout, 'purchase'>,
+  items: ReturnType<typeof purchaseAmounts>['commercialItems'],
+  order: PurchaseOrderModel | undefined
+) {
+  const procurement = layout === 'procurement';
+  const confirmation = layout === 'confirmation';
+  const expectedDate = reportDate(order?.expectedDeliveryDate);
+  const base = procurement
+    ? ['Item', 'Material', 'Description', 'Quantity', ...(order ? ['Delivery Date'] : []), 'Unit Price']
+    : confirmation
+      ? ['Item Number', 'Description', 'Quantity', 'Unit', 'Unit Price']
+      : ['Line', 'Item / Description', 'UOM', 'Quantity', 'Price'];
+  const heads = [...base, ...(order ? [] : ['Tax']), 'Amount'];
+  return {
+    head: [heads],
+    body: items.map((item) => {
+      const name = [item.name, item.hsCode ? `HS ${item.hsCode}` : ''].filter(Boolean).join('\n');
+      const columns = procurement
+        ? [String(Number(item.number) * 10).padStart(5, '0'), item.sku, name,
+          [item.quantity, item.unit].filter(Boolean).join(' '), ...(order ? [expectedDate] : []), item.price]
+        : confirmation
+          ? [item.sku || item.number, name, item.quantity, item.unit, item.price]
+          : [item.number, [item.sku, name].filter(Boolean).join(' / '), item.unit, item.quantity, item.price];
+      return [...columns, ...(order ? [] : [item.tax]), item.total];
+    }),
+    columnStyles: Object.fromEntries(heads.flatMap((heading, index) =>
+      ['Quantity', 'Unit Price', 'Price', 'Tax', 'Amount'].includes(heading)
+        ? [[index, { halign: 'right' as const }]] : [])),
   };
 }
 
@@ -233,38 +336,114 @@ export async function generatePurchaseDocumentPdf(
   const details = documentDetails(document);
   const data = document.data;
   const supplier = data.supplier;
-  const amounts = document.kind === 'receipt'
-    ? receiptAmounts(document.data)
-    : purchaseAmounts(document);
-  const references = details.references.flatMap(([label, value]) => label && value ? [[label, value]] : []);
-  if (amounts.currency) references.push(['Currency', amounts.currency]);
+  const order = document.kind === 'order' ? document.data : undefined;
+  const invoice = document.kind === 'invoice' ? document.data : undefined;
+  const receipt = document.kind === 'receipt' ? document.data : undefined;
+  const amounts = document.kind === 'receipt' ? receiptAmounts(document.data)
+    : document.kind === 'return' ? returnAmounts(document.data) : purchaseAmounts(document);
+  const references = details.references.flatMap(([label, value]): Array<[string, string]> =>
+    label && value ? [[label, value]] : []);
+  const seller = {
+    name: data.supplierName || supplier?.name || 'Supplier',
+    address: resolveSupplierPrintAddress(data),
+    phone: ('supplierPhone' in data ? data.supplierPhone : undefined) || supplier?.phone || undefined,
+    strn: supplier?.gstNumber || undefined,
+    ntn: supplier?.taxId || invoice?.supplierTaxNumber || undefined,
+  };
+  const buyer = {
+    name: settings.companyName || company?.name || 'Company',
+    address: settings.companyAddress || formatPartyAddress(company?.address),
+    phone: settings.companyPhone || company?.phone,
+    strn: settings.strn,
+    ntn: settings.ntn,
+  };
+  const comments = [
+    sanitizeInvoiceNotes(data.notes),
+    details.terms ? `Terms & Conditions: ${details.terms}` : '',
+  ].filter(Boolean).join('\n');
+  const logo = settings.showLogo ? settings.logo || (!settings.id ? company?.logo : undefined) : undefined;
+  const signature = settings.showSignature ? settings.signature : undefined;
 
+  if (settings.layout !== 'purchase') {
+    const layout = settings.layout;
+    const address = 'location' in data ? data.location : undefined;
+    const warehouse = address || receipt?.purchaseOrder?.location;
+    const delivery = invoice?.deliveryAddress || [warehouse?.name, warehouse?.address].filter(Boolean).join('\n');
+    const billTo = invoice?.billingAddress || [buyer.name, buyer.address].filter(Boolean).join('\n');
+    const creator = 'creator' in data ? data.creator : undefined;
+    const buyerName = [creator?.firstName, creator?.lastName].filter(Boolean).join(' ');
+    const paymentTerms = invoice?.paymentTerms || order?.supplier?.paymentTerms || '';
+    const deliveryDate = reportDate(order?.expectedDeliveryDate);
+    const terms: Array<[string, string]> = [];
+    if (layout === 'grid' && buyerName) terms.push(['Buyer', buyerName]);
+    if (paymentTerms) terms.push(['Payment Terms', paymentTerms]);
+    if (deliveryDate && layout !== 'grid') terms.push(['Requested Delivery', deliveryDate]);
+    if (amounts.currency) terms.push(['Currency', amounts.currency]);
+    const status = references.find(([label]) => label === 'Status')?.[1];
+    const confirmedOrder = order && ['Approved', 'Received', 'Confirmed'].includes(status || '');
+    const metadata: Array<[string, string]> = [
+      ['Supplier ID', supplier?.code || ''],
+      ...(buyerName && layout !== 'grid' ? [['Buyer', buyerName] as const] : []),
+      ...references.filter(([label]) => !['Payment Terms', 'Expected Delivery', 'Deliver To'].includes(label))
+        .filter(([label]) => layout !== 'confirmation' || label !== 'Status' || Boolean(confirmedOrder)),
+    ].map(([label, value]) => [label, value]);
+
+    const totalIndex = amounts.summary.findIndex(([label]) =>
+      ['Grand Total', 'Total Return Value', 'Total Value'].includes(label));
+    const total = amounts.summary[totalIndex];
+    const hasSeveralTotals = receipt && amounts.summary.filter(([label]) => label === 'Total Value').length > 1;
+    const totalLabel = hasSeveralTotals ? 'Total Received' : order ? 'Total Ordered' : total?.[0] || 'Total';
+    const totalValue = hasSeveralTotals ? amounts.summary[1][1]
+      : [amounts.currency, total?.[1]].filter(Boolean).join(' ');
+
+    return generateCommercialReportLayout(layout, {
+      title: format.title,
+      number: [format.numberLabel, details.number],
+      date: [order ? 'Order Date' : receipt ? 'Receipt Date' : invoice ? 'Invoice Date' : 'Return Date', reportDate(details.date)],
+      status: layout === 'confirmation' && confirmedOrder
+        ? 'Confirmation' : status,
+      company: buyer.name,
+      companyAddress: buyer.address,
+      supplier: seller.name,
+      supplierDetails: [
+        seller.address, seller.phone, seller.strn && `STRN ${seller.strn}`, seller.ntn && `NTN ${seller.ntn}`,
+      ].filter(Boolean).join('\n'),
+      shipTo: document.kind === 'return'
+        ? ['Return To', [seller.name, seller.address].filter(Boolean).join('\n')]
+        : [layout === 'confirmation' ? 'Delivery address' : 'Ship-to Address',
+          delivery || [buyer.name, buyer.address].filter(Boolean).join('\n')],
+      billTo,
+      metadata,
+      terms,
+      schedule: deliveryDate ? ['Delivery Schedule', deliveryDate] : undefined,
+      table: amounts.commercialItems ? commercialReportTable(layout, amounts.commercialItems, order) : amounts.table,
+      totals: amounts.summary.filter(([label, value], index) =>
+        index !== (hasSeveralTotals ? 1 : totalIndex) &&
+        !(layout !== 'confirmation' && order && label === 'Subtotal' && value === total?.[1])),
+      totalLabel,
+      totalValue,
+      noteLabel: layout === 'procurement' && order ? 'Delivery Instructions' : order ? 'Note to Supplier' : 'Notes',
+      notes: comments,
+      logo,
+      signature,
+      showSignature: settings.showSignature,
+      showPageNumbers: settings.showPageNumbers,
+      footerText: settings.footerText,
+    });
+  }
+
+  if (amounts.currency) references.push(['Currency', amounts.currency]);
   return generateSalesTaxInvoicePdf({
     documentTitle: format.title,
     documentNumberLabel: format.numberLabel,
     invoiceNumber: details.number,
     invoiceDate: details.date,
-    supplier: {
-      name: data.supplierName || supplier?.name || 'Supplier',
-      address: resolveSupplierPrintAddress(data),
-      phone: data.supplierPhone || supplier?.phone || undefined,
-      strn: supplier?.gstNumber || undefined,
-      ntn: supplier?.taxId || (document.kind === 'invoice' ? document.data.supplierTaxNumber || undefined : undefined),
-    },
-    billTo: {
-      name: settings.companyName || company?.name || 'Company',
-      address: settings.companyAddress || formatPartyAddress(company?.address),
-      phone: settings.companyPhone || company?.phone,
-      strn: settings.strn,
-      ntn: settings.ntn,
-    },
+    supplier: seller,
+    billTo: buyer,
     items: [],
-    comments: [
-      sanitizeInvoiceNotes(data.notes),
-      details.terms ? `Terms & Conditions: ${details.terms}` : '',
-    ].filter(Boolean).join('\n'),
-    logo: settings.showLogo ? settings.logo || (!settings.id ? company?.logo : undefined) : undefined,
-    signature: settings.showSignature ? settings.signature : undefined,
+    comments,
+    logo,
+    signature,
     purchase: {
       buyerLabel: format.buyerLabel,
       references,

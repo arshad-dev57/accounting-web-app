@@ -1,9 +1,17 @@
+import { REPORT_LAYOUT_OPTIONS } from './print-layout-options';
 import {
   DEFAULT_PDF_REPORT_SETTINGS,
   normalizePdfReportSettings,
   suggestFromUserProfile,
   type PdfReportSettings,
 } from './pdf-report-settings';
+
+export const PURCHASE_PRINT_LAYOUTS = [
+  { value: 'purchase', label: 'Classic', description: 'Boxed parties and detailed item totals' },
+  ...REPORT_LAYOUT_OPTIONS,
+] as const;
+
+export type PurchasePrintLayout = typeof PURCHASE_PRINT_LAYOUTS[number]['value'];
 
 export const DEFAULT_PURCHASE_PRINT_SETTINGS = purchaseFields(DEFAULT_PDF_REPORT_SETTINGS);
 export type PurchasePrintSettings = ReturnType<typeof purchaseFields>;
@@ -76,7 +84,7 @@ export async function requestPurchasePrintSettings(
   }
   const settings = result.data.id
     ? normalizePurchaseSettings(result.data)
-    : { ...DEFAULT_PURCHASE_PRINT_SETTINGS, ...suggestFromUserProfile() };
+    : purchaseFields({ ...DEFAULT_PDF_REPORT_SETTINGS, ...suggestFromUserProfile() });
   if (form) saveRevision += 1;
   if (!form && revision !== saveRevision) {
     return loadCachedSettings(scope) || settings;
@@ -101,6 +109,7 @@ function normalizePurchaseSettings(raw: Record<string, unknown>): PurchasePrintS
   const normalized = normalizePdfReportSettings(raw);
   return purchaseFields({
     ...normalized,
+    layout: typeof raw.layout === 'string' ? raw.layout : 'purchase',
     footerText: typeof raw.footerText === 'string' ? raw.footerText : normalized.footerText,
   });
 }
@@ -108,6 +117,7 @@ function normalizePurchaseSettings(raw: Record<string, unknown>): PurchasePrintS
 function purchaseFields(normalized: PdfReportSettings) {
   return {
     id: normalized.id,
+    layout: PURCHASE_PRINT_LAYOUTS.find(({ value }) => value === normalized.layout)?.value || 'purchase',
     updatedAt: normalized.updatedAt,
     companyName: normalized.companyName,
     companyAddress: normalized.companyAddress,

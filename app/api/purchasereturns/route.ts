@@ -8,6 +8,16 @@ export interface PurchaseReturnModel {
   returnDate: string;
   supplierId: string;
   supplierName: string;
+  supplier?: {
+    name?: string;
+    address?: string | null;
+    phone?: string | null;
+    gstNumber?: string | null;
+    taxId?: string | null;
+    code?: string | null;
+  } | null;
+  currency?: { code: string; decimalPlaces?: number } | null;
+  creator?: { firstName?: string; lastName?: string } | null;
   goodsReceivingId?: string;
   grnNumber?: string;
   purchaseInvoiceId?: string;
@@ -48,6 +58,7 @@ export interface PurchaseReturnItemModel {
   productId: string;
   productName: string;
   sku: string;
+  product?: { name?: string; sku?: string; stockUnitName?: string } | null;
   goodsReceivingId?: string;
   goodsReceivingItemId?: string;
   purchaseInvoiceId?: string;

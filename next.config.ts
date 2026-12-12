@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   
   // ⚡ COMPILATION SPEED BOOST FOR HEAVY LIBRARIES
   experimental: {
+    // Avoid persisting the large development cache between server sessions.
+    turbopackFileSystemCacheForDev: false,
     optimizePackageImports: [
       'lucide-react',
       'recharts',

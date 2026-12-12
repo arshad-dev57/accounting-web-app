@@ -19,6 +19,8 @@ import { useFiscalYear } from '../../../lib/fiscal-year-context';
 import { useCurrency } from '../../../lib/currency-context';
 import { useCompanyOptional } from '../../../lib/company-context';
 import FiscalYearSelect from '../../../components/FiscalYearSelect';
+import { requestBalanceSheetLayout } from '../../../lib/balance-sheet-layout-settings';
+import PDFService from '../../../lib/pdf-service';
 
 // ─── TYPES ─────────────────────────────────────────────────────
 
@@ -32,7 +34,8 @@ interface PeriodOption {
 export default function BalanceSheetPage() {
   const [reportData, setReportData] = useState<BalanceSheetData | null>(null);
   const [loading, setLoading] = useState(true);
-  const { symbol: currencySymbol } = useCurrency();
+  const { symbol: currencySymbol, code: currencyCode } = useCurrency();
+  const [exporting, setExporting] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState('All Time');
   const { selectedFiscalYearId, selectedFiscalYear } = useFiscalYear();
   const companyCtx = useCompanyOptional();
@@ -82,6 +85,46 @@ export default function BalanceSheetPage() {
   const formatDate = (date: string) => {
     if (!date) return '-';
     return new Date(date).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+
+  const exportPdf = async (print: boolean) => {
+    if (!reportData) return;
+    setExporting(true);
+    const buildPdf = async () => {
+      const layout = await requestBalanceSheetLayout();
+      if (layout === 'standard') {
+        return balanceSheetService.buildStandardPdf(reportData, formatCurrency, selectedPeriod);
+      }
+      const [{ generateBalanceSheetPdf }, { loadPdfBranding, getDisplayCompanyName }, report] = await Promise.all([
+        import('../../../lib/pdf-balance-sheet'),
+        import('../../../lib/pdf-branding'),
+        balanceSheetService.getReport({
+          period: selectedPeriod === 'All Time' ? undefined : selectedPeriod,
+          fiscalYearId: selectedFiscalYearId || undefined,
+          includeComparison: true,
+        }),
+      ]);
+      const branding = await loadPdfBranding();
+      return generateBalanceSheetPdf(report, layout, {
+        company: companyCtx?.activeCompany?.name || getDisplayCompanyName(branding),
+        currency: currencyCode,
+        fiscalYear: selectedFiscalYear?.name,
+        showPageNumbers: branding.showPageNumbers,
+      });
+    };
+
+    try {
+      if (print) {
+        await PDFService.printPdfFrom(async () => (await buildPdf()).output('blob'));
+      } else {
+        const pdf = await buildPdf();
+        pdf.save(`balance_sheet_${reportData.asOfDate.slice(0, 10)}.pdf`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not export Balance Sheet');
+    } finally {
+      setExporting(false);
+    }
   };
 
   // ─── Render Category Section ──────────────────────────────
@@ -231,12 +274,28 @@ export default function BalanceSheetPage() {
             <RefreshCw className={`w-4 h-4 text-gray-500 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
-            onClick={() => balanceSheetService.exportToPdf(reportData!, formatCurrency, selectedPeriod)}
-            className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-red-500 transition-all"
-            title="Export PDF"
+            type="button"
+            onClick={() => exportPdf(false)}
+            disabled={!reportData || loading || exporting}
+            className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-red-500 transition-all disabled:opacity-50"
+            title="Download PDF" aria-label="Download PDF"
           >
             <FileText className="w-4 h-4 text-red-500" />
           </button>
+          <button
+            type="button"
+            onClick={() => exportPdf(true)}
+            disabled={!reportData || loading || exporting}
+            className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all disabled:opacity-50"
+            title="Print Balance Sheet" aria-label="Print Balance Sheet"
+          >
+            <Printer className="w-4 h-4 text-[#014582]" />
+          </button>
+          <Link href="/settings/balance-sheet-layout"
+            className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all"
+            title="Balance Sheet layout settings" aria-label="Balance Sheet layout settings">
+            <Settings className="w-4 h-4 text-gray-500" />
+          </Link>
           <button
             onClick={() => balanceSheetService.exportToExcel(reportData!, formatCurrency, selectedPeriod)}
             className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-green-600 transition-all"

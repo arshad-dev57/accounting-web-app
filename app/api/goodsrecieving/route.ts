@@ -14,7 +14,11 @@ export interface GoodsReceivingModel {
   purchaseOrderNumber: string;
   purchaseOrderNumbers?: string;
   currency?: ReceivingCurrency | null;
-  purchaseOrder?: { currency?: ReceivingCurrency | null } | null;
+  location?: { name: string; address?: string | null } | null;
+  purchaseOrder?: {
+    currency?: ReceivingCurrency | null;
+    location?: { name: string; address?: string | null } | null;
+  } | null;
   purchaseOrders?: Array<{
     purchaseOrderId: string;
     purchaseOrderNumber: string;
@@ -31,6 +35,7 @@ export interface GoodsReceivingModel {
     phone?: string | null;
     gstNumber?: string | null;
     taxId?: string | null;
+    code?: string | null;
   } | null;
   receivingDate: string;
   status: 'Draft' | 'Partially Received' | 'Fully Received';

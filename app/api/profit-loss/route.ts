@@ -3,12 +3,16 @@ import { apiClient } from '@/lib/api-client';
 // ─── TYPES ─────────────────────────────────────────────────────
 
 export interface ReportItem {
+  code?: string;
   name: string;
   amount: number;
 }
 
 export interface PLData {
   periodText: string;
+  periodStart?: string;
+  periodEnd?: string;
+  comparison?: PLData;
   totalRevenue: number;
   costOfGoodsSold: number;
   grossProfit: number;
@@ -27,6 +31,41 @@ export interface PLReportResponse {
   message?: string;
 }
 
+function parseProfitLoss(data: any): PLData {
+  return {
+    periodText: data.period?.displayText || '',
+    periodStart: data.period?.start,
+    periodEnd: data.period?.end,
+    ...(data.comparison ? { comparison: parseProfitLoss(data.comparison) } : {}),
+    totalRevenue: data.revenue?.total || 0,
+    costOfGoodsSold: data.costOfGoodsSold || 0,
+    grossProfit: data.grossProfit || 0,
+    operatingExpenses: data.operatingExpenses?.total || 0,
+    netProfit: data.netProfit || 0,
+    netProfitMargin: data.netProfitMargin || 0,
+    revenueItems: (data.revenue?.items || []).map((item: any) => ({
+      code: item.code ? String(item.code) : undefined,
+      name: item.name || '',
+      amount: item.amount || 0
+    })),
+    expenseItems: (data.operatingExpenses?.items || []).map((item: any) => ({
+      code: item.code ? String(item.code) : undefined,
+      name: item.name || '',
+      amount: item.amount || 0
+    })),
+    otherIncomeItems: (data.otherIncome?.items || []).map((item: any) => ({
+      code: item.code ? String(item.code) : undefined,
+      name: item.name || '',
+      amount: item.amount || 0
+    })),
+    otherExpenseItems: (data.otherExpenses?.items || []).map((item: any) => ({
+      code: item.code ? String(item.code) : undefined,
+      name: item.name || '',
+      amount: item.amount || 0
+    }))
+  };
+}
+
 // ─── SERVICE ──────────────────────────────────────────────────
 
 export const profitLossService = {
@@ -37,6 +76,7 @@ export const profitLossService = {
     endDate?: string;
     fiscalYearId?: string;
     locationId?: string;
+    includeComparison?: boolean;
   } = {}): Promise<PLData> => {
     const query = new URLSearchParams();
     
@@ -57,31 +97,7 @@ export const profitLossService = {
       
       const data = response.data?.data || {};
       
-      return {
-        periodText: data.period?.displayText || '',
-        totalRevenue: data.revenue?.total || 0,
-        costOfGoodsSold: data.costOfGoodsSold || 0,
-        grossProfit: data.grossProfit || 0,
-        operatingExpenses: data.operatingExpenses?.total || 0,
-        netProfit: data.netProfit || 0,
-        netProfitMargin: data.netProfitMargin || 0,
-        revenueItems: (data.revenue?.items || []).map((item: any) => ({
-          name: item.name || '',
-          amount: item.amount || 0
-        })),
-        expenseItems: (data.operatingExpenses?.items || []).map((item: any) => ({
-          name: item.name || '',
-          amount: item.amount || 0
-        })),
-        otherIncomeItems: (data.otherIncome?.items || []).map((item: any) => ({
-          name: item.name || '',
-          amount: item.amount || 0
-        })),
-        otherExpenseItems: (data.otherExpenses?.items || []).map((item: any) => ({
-          name: item.name || '',
-          amount: item.amount || 0
-        }))
-      };
+      return parseProfitLoss(data);
     } catch (error: any) {
       console.error('Get report error:', error);
       throw new Error(error.message || 'Failed to fetch report');
@@ -89,7 +105,7 @@ export const profitLossService = {
   },
 
   // ─── Export to PDF ──────────────────────────────────────────
-  exportToPdf: async (data: PLData, formatCurrency: (amount: number) => string): Promise<void> => {
+  buildStandardPdf: async (data: PLData, formatCurrency: (amount: number) => string) => {
     try {
       const autoTable = (await import('jspdf-autotable')).default;
       const { createBrandedReport } = await import('../../../lib/pdf-branding');
@@ -260,10 +276,8 @@ export const profitLossService = {
       doc.setFont('helvetica', 'normal');
       doc.text(`Profit Margin: ${data.netProfitMargin.toFixed(2)}%`, pageWidth / 2, y + 10, { align: 'center' });
 
-      finalize({
-        signatureY: y + 18,
-        filename: `profit_loss_${new Date().toISOString().split('T')[0]}.pdf`,
-      });
+      finalize({ signatureY: y + 18 });
+      return doc;
     } catch (error) {
       console.error('Export PDF error:', error);
       throw new Error('Failed to export PDF');

@@ -1,5 +1,6 @@
 import { ensurePdfReportSettings } from './pdf-report-settings';
 import { requestPurchasePrintSettings } from './purchase-print-settings';
+import { requestSalesPrintLayout } from './sales-print-settings';
 import { ensureQuotationSettings } from './quotation-settings';
 
 export async function syncPrintSettingsAfterSignIn(): Promise<void> {
@@ -7,6 +8,7 @@ export async function syncPrintSettingsAfterSignIn(): Promise<void> {
   await Promise.allSettled([
     ensurePdfReportSettings({ force: true, signal }),
     requestPurchasePrintSettings(undefined, signal),
+    requestSalesPrintLayout(undefined, signal),
     ensureQuotationSettings({ force: true, signal }),
   ]);
 }

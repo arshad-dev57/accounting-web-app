@@ -468,13 +468,13 @@ export function formatAmount(amount: number): string {
 }
 
 // PDF Export
-export async function exportToPdf(
+export async function buildStandardReceivablesPdf(
   customers: Customer[],
   summary: Summary,
   filter: string,
   searchQuery: string,
   currencySymbol: string = 'Rs.'
-): Promise<void> {
+) {
   try {
     const autoTable = (await import('jspdf-autotable')).default;
     const { createBrandedReport } = await import('../../../lib/pdf-branding');
@@ -508,7 +508,7 @@ export async function exportToPdf(
 
     doc.setFontSize(11);
     doc.setTextColor('#333333');
-    doc.text('Summary', margin, y);
+    doc.text('Company Summary', margin, y);
 
     const summaryData = [
       ['Total Outstanding', formatAmountWithSymbol(summary.totalOutstanding)],
@@ -578,14 +578,23 @@ export async function exportToPdf(
     const totalsText = `Totals: Total: ${formatAmountWithSymbol(totalAmount)}  |  Paid: ${formatAmountWithSymbol(totalPaid)}  |  Outstanding: ${formatAmountWithSymbol(totalOutstanding)}`;
     doc.text(totalsText, pageWidth / 2, finalY, { align: 'center' });
 
-    finalize({
-      signatureY: finalY + 4,
-      filename: `accounts_receivable_${new Date().toISOString().split('T')[0]}.pdf`,
-    });
+    finalize({ signatureY: finalY + 4 });
+    return doc;
   } catch (error) {
     console.error('Export PDF error:', error);
     throw new Error('Failed to export PDF');
   }
+}
+
+export async function exportToPdf(
+  customers: Customer[],
+  summary: Summary,
+  filter: string,
+  searchQuery: string,
+  currencySymbol = 'Rs.'
+): Promise<void> {
+  const doc = await buildStandardReceivablesPdf(customers, summary, filter, searchQuery, currencySymbol);
+  doc.save(`accounts_receivable_${new Date().toISOString().split('T')[0]}.pdf`);
 }
 
 // Excel Export

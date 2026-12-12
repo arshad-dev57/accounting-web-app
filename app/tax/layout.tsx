@@ -38,6 +38,10 @@ import {
   taxViewHostConfig,
 } from '../../lib/module-view-host/registries';
 import { keepAliveNavProps } from '../../lib/module-view-host/nav-props';
+import {
+  crossModuleNavProps,
+  moduleEntryHref,
+} from '../../lib/module-view-host/cross-module-nav';
 import { useSidebarCollapsed } from '../../lib/sidebar-collapse';
 
 function TaxSidebar() {
@@ -84,30 +88,55 @@ function TaxSidebar() {
           <p className="px-2 text-[10px] font-semibold text-white/30 tracking-wider mb-3 sidebar-expanded-only">MAIN MENU</p>
         )}
 
-        <Link href="/dashboard" title="Main Dashboard" className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5">
+        <Link
+          href={moduleEntryHref('/dashboard')}
+          title="Main Dashboard"
+          {...crossModuleNavProps('/dashboard')}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5"
+        >
           <Home className="w-5 h-5" />
           <span className="text-sm font-medium sidebar-expanded-only">Main Dashboard</span>
         </Link>
         {(isAdmin || hasModuleAccess('accounting')) && (
-          <Link href="/accounting/dashboard" title="Accounting" className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5">
+          <Link
+            href={moduleEntryHref('/accounting/dashboard')}
+            title="Accounting"
+            {...crossModuleNavProps('/accounting/dashboard')}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5"
+          >
             <Building2 className="w-5 h-5" />
             <span className="text-sm font-medium sidebar-expanded-only">Accounting</span>
           </Link>
         )}
         {(isAdmin || hasModuleAccess('sales')) && (
-          <Link href="/sales/dashboard" title="Sales" className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5">
+          <Link
+            href={moduleEntryHref('/sales/dashboard')}
+            title="Sales"
+            {...crossModuleNavProps('/sales/dashboard')}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5"
+          >
             <ShoppingCart className="w-5 h-5" />
             <span className="text-sm font-medium sidebar-expanded-only">Sales</span>
           </Link>
         )}
         {(isAdmin || hasModuleAccess('purchases')) && (
-          <Link href="/purchases" title="Purchases" className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5">
+          <Link
+            href={moduleEntryHref('/purchases')}
+            title="Purchases"
+            {...crossModuleNavProps('/purchases')}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5"
+          >
             <Package className="w-5 h-5" />
             <span className="text-sm font-medium sidebar-expanded-only">Purchases</span>
           </Link>
         )}
         {(isAdmin || hasModuleAccess('warehouse')) && (
-          <Link href="/warehouse/dashboard" title="Inventory" className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5">
+          <Link
+            href={moduleEntryHref('/warehouse/dashboard')}
+            title="Inventory"
+            {...crossModuleNavProps('/warehouse/dashboard')}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5"
+          >
             <Warehouse className="w-5 h-5" />
             <span className="text-sm font-medium sidebar-expanded-only">Inventory</span>
           </Link>

@@ -41,7 +41,7 @@ interface LocationContextValue {
   loading: boolean;
   error: string;
   setSelectedLocationId: (id: string) => void;
-  refresh: () => Promise<void>;
+  refresh: (force?: boolean) => Promise<void>;
 }
 
 const LocationContext = createContext<LocationContextValue | null>(null);
@@ -101,10 +101,11 @@ export function LocationProvider({
 
   const allowAllEnabled = canUseAllLocations(allowAll, allowAllUsers);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     setError('');
     try {
-      const list = await locationService.list();
+      // force=true only on company switch / manual refresh; otherwise local cache wins
+      const list = await locationService.list(force);
       setLocations(list);
       applySelection(list, allowAllEnabled, setSelectedId);
     } catch (e: any) {
@@ -125,10 +126,11 @@ export function LocationProvider({
       setLocations([]);
       try {
         localStorage.removeItem('cached_locations_ts');
+        localStorage.removeItem('cached_locations');
       } catch {
         /* ignore */
       }
-      void refresh();
+      void refresh(true);
     };
     window.addEventListener('active-company-changed', onCompany);
     return () => window.removeEventListener('active-company-changed', onCompany);
@@ -143,7 +145,7 @@ export function LocationProvider({
       setReady(true);
       return;
     }
-    void refresh();
+    void refresh(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -289,3 +291,4 @@ export function useLocationOptional(): LocationContextValue {
     }
   );
 }
+

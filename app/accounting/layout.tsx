@@ -54,6 +54,10 @@ import { FiscalYearProvider } from '../../lib/fiscal-year-context';
 import ModuleViewHost from '../../components/ModuleViewHost';
 import { accountingViewHostConfig } from '../../lib/module-view-host/registries';
 import { keepAliveNavProps } from '../../lib/module-view-host/nav-props';
+import {
+  crossModuleNavProps,
+  moduleEntryHref,
+} from '../../lib/module-view-host/cross-module-nav';
 import { useSidebarCollapsed } from '../../lib/sidebar-collapse';
 import { useCompanyBusinessConfig } from '../../lib/company-business-config';
 
@@ -374,8 +378,9 @@ function AccountingSidebar() {
           </p>
         )}
         <Link
-          href="/distributor/dashboard"
+          href={moduleEntryHref('/distributor/dashboard')}
           title="Distributor Hub"
+          {...crossModuleNavProps('/distributor/dashboard')}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/70 hover:text-white hover:bg-white/5 font-semibold text-amber-400"
         >
           <Truck className="w-5 h-5 text-amber-400" />
@@ -383,8 +388,9 @@ function AccountingSidebar() {
         </Link>
 
         <Link
-          href="/dashboard"
+          href={moduleEntryHref('/dashboard')}
           title="Main Dashboard"
+          {...crossModuleNavProps('/dashboard')}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
         >
           <Home className="w-5 h-5" />
@@ -393,8 +399,9 @@ function AccountingSidebar() {
 
         {(isAdmin || hasModuleAccess('crm') || hasModuleAccess('sales')) && (
           <Link
-            href="/crm/dashboard"
+            href={moduleEntryHref('/crm/dashboard')}
             title="CRM & Leads"
+            {...crossModuleNavProps('/crm/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/60 hover:text-white hover:bg-white/5"
           >
             <Users className="w-5 h-5 text-emerald-400" />
@@ -404,8 +411,9 @@ function AccountingSidebar() {
 
         {isAdmin || hasModuleAccess('warehouse') && (
           <Link
-            href="/warehouse/dashboard"
+            href={moduleEntryHref('/warehouse/dashboard')}
             title="Inventory"
+            {...crossModuleNavProps('/warehouse/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <Warehouse className="w-5 h-5" />
@@ -415,8 +423,9 @@ function AccountingSidebar() {
 
         {isAdmin || hasModuleAccess('sales') && (
           <Link
-            href="/sales/dashboard"
+            href={moduleEntryHref('/sales/dashboard')}
             title="Sales"
+            {...crossModuleNavProps('/sales/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <ShoppingCart className="w-5 h-5" />
@@ -426,8 +435,9 @@ function AccountingSidebar() {
 
         {isAdmin || hasModuleAccess('purchases') && (
           <Link
-            href="/purchases"
+            href={moduleEntryHref('/purchases')}
             title="Purchases"
+            {...crossModuleNavProps('/purchases')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <ShoppingCart className="w-5 h-5" />

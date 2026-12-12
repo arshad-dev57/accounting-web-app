@@ -17,6 +17,8 @@ import { useFiscalYear } from '../../../lib/fiscal-year-context';
 import { useCurrency } from '../../../lib/currency-context';
 import { useCompanyOptional } from '../../../lib/company-context';
 import FiscalYearSelect from '../../../components/FiscalYearSelect';
+import PDFService from '../../../lib/pdf-service';
+import { requestBalanceSheetLayout } from '../../../lib/balance-sheet-layout-settings';
 
 // ─── TYPES ─────────────────────────────────────────────────────
 
@@ -29,7 +31,8 @@ interface PeriodOption {
 export default function ProfitLossPage() {
   const [reportData, setReportData] = useState<PLData | null>(null);
   const [loading, setLoading] = useState(true);
-  const { symbol: currencySymbol } = useCurrency();
+  const { symbol: currencySymbol, code: currencyCode } = useCurrency();
+  const [exporting, setExporting] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState('This Year');
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [endDate, setEndDate] = useState<Date | null>(null);
@@ -103,6 +106,43 @@ export default function ProfitLossPage() {
 
   const formatCurrency = (amount: number) => {
     return `${currencySymbol} ${amount?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00'}`;
+  };
+
+  const exportPdf = async (print: boolean) => {
+    if (!reportData) return;
+    setExporting(true);
+    const buildPdf = async () => {
+      const layout = await requestBalanceSheetLayout();
+      if (layout === 'standard') return profitLossService.buildStandardPdf(reportData, formatCurrency);
+
+      const [{ generateProfitLossPdf }, { loadPdfBranding, getDisplayCompanyName }, statement] = await Promise.all([
+        import('../../../lib/pdf-accounting-reports'),
+        import('../../../lib/pdf-branding'),
+        profitLossService.getReport({
+          ...(isCustomRange && startDate && endDate
+            ? { startDate: startDate.toISOString().slice(0, 10), endDate: endDate.toISOString().slice(0, 10) }
+            : { period: selectedPeriod }),
+          fiscalYearId: selectedFiscalYearId || undefined,
+          includeComparison: true,
+        }),
+      ]);
+      const branding = await loadPdfBranding();
+      return generateProfitLossPdf(statement, layout, {
+        company: companyCtx?.activeCompany?.name || getDisplayCompanyName(branding),
+        currency: currencyCode,
+        fiscalYear: selectedFiscalYear?.name,
+        showPageNumbers: branding.showPageNumbers,
+      });
+    };
+
+    try {
+      if (print) await PDFService.printPdfFrom(async () => (await buildPdf()).output('blob'));
+      else (await buildPdf()).save(`profit_loss_${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not export Profit & Loss');
+    } finally {
+      setExporting(false);
+    }
   };
 
   // ─── Render Summary Cards ──────────────────────────────────
@@ -298,12 +338,22 @@ export default function ProfitLossPage() {
             <RefreshCw className={`w-4 h-4 text-gray-500 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
-            onClick={() => profitLossService.exportToPdf(reportData!, formatCurrency)}
+            onClick={() => exportPdf(false)}
+            disabled={!reportData || loading || exporting}
             className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-red-500 transition-all"
-            title="Export PDF"
+            title="Download PDF" aria-label="Download PDF"
           >
             <FileText className="w-4 h-4 text-red-500" />
           </button>
+          <button type="button" onClick={() => exportPdf(true)} disabled={!reportData || loading || exporting}
+            className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all disabled:opacity-50"
+            title="Print Profit & Loss" aria-label="Print Profit & Loss">
+            <Printer className="w-4 h-4 text-[#014582]" />
+          </button>
+          <Link href="/settings/balance-sheet-layout" className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50"
+            title="Financial report layouts" aria-label="Financial report layouts">
+            <Settings className="w-4 h-4 text-gray-500" />
+          </Link>
           <button
             onClick={() => profitLossService.exportToExcel(reportData!, formatCurrency)}
             className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-green-600 transition-all"

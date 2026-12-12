@@ -22,6 +22,8 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   { href: '/settings/invoice-numbers', label: 'Invoice Numbers', iconKey: 'invoice' },
   { href: '/settings/currency', label: 'Currency', iconKey: 'currency' },
   { href: '/settings/pdf-reports', label: 'PDF Reports', iconKey: 'pdf' },
+  { href: '/settings/sales-layout', label: 'Sales Layout', iconKey: 'pdf' },
+  { href: '/settings/balance-sheet-layout', label: 'Financial Report Layout', iconKey: 'pdf' },
   { href: '/settings/purchase-layout', label: 'Purchase Layout', iconKey: 'pdf' },
   { href: '/settings/quotation-design', label: 'Quotation Design', iconKey: 'quotation' },
   { href: '/settings/units', label: 'Units', iconKey: 'units' },

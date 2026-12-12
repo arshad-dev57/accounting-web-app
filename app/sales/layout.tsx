@@ -41,6 +41,10 @@ import { performLogout } from '../../lib/auth-logout';
 import { FiscalYearProvider } from '../../lib/fiscal-year-context';
 import { LocationProvider } from '../../lib/location-context';
 import { keepAliveNavProps } from '../../lib/module-view-host/nav-props';
+import {
+  crossModuleNavProps,
+  moduleEntryHref,
+} from '../../lib/module-view-host/cross-module-nav';
 import { salesViewHostConfig } from '../../lib/module-view-host/registries';
 import SalesViewHost from '../../components/sales/SalesViewHost';
 import { useSidebarCollapsed } from '../../lib/sidebar-collapse';
@@ -78,6 +82,7 @@ function useSalesTopGroups(): ModuleTopNavGroup[] {
       : []),
     { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
     { path: '/settings/currency', label: 'Currency', permission: 'currency' },
+    { path: '/settings/sales-layout', label: 'Sales Layout', permission: 'settings' },
     { path: '/settings/pdf-reports', label: 'PDF Reports', permission: 'settings' },
     { path: '/settings/quotation-design', label: 'Quotation Design', permission: 'settings' },
     { path: '/sales/settings', label: 'Sales Settings', permission: 'settings' },
@@ -157,6 +162,7 @@ function SalesSidebar() {
       : []),
     { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
     { path: '/settings/currency', label: 'Currency', permission: 'currency' },
+    { path: '/settings/sales-layout', label: 'Sales Layout', permission: 'settings' },
     { path: '/settings/pdf-reports', label: 'PDF Reports', permission: 'settings' },
     { path: '/settings/quotation-design', label: 'Quotation Design', permission: 'settings' },
     { path: '/sales/settings', label: 'Sales Settings', permission: 'settings' },
@@ -354,8 +360,9 @@ function SalesSidebar() {
           </p>
         )}
         <Link
-          href="/distributor/dashboard"
+          href={moduleEntryHref('/distributor/dashboard')}
           title="Distributor Hub"
+          {...crossModuleNavProps('/distributor/dashboard')}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/70 hover:text-white hover:bg-white/5 font-semibold text-amber-400"
         >
           <Truck className="w-5 h-5 text-amber-400" />
@@ -363,8 +370,9 @@ function SalesSidebar() {
         </Link>
 
         <Link
-          href="/dashboard"
+          href={moduleEntryHref('/dashboard')}
           title="Main Dashboard"
+          {...crossModuleNavProps('/dashboard')}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
         >
           <Home className="w-5 h-5" />
@@ -373,8 +381,9 @@ function SalesSidebar() {
 
         {isAdmin || hasModuleAccess('warehouse') && (
           <Link
-            href="/warehouse/dashboard"
+            href={moduleEntryHref('/warehouse/dashboard')}
             title="Inventory"
+            {...crossModuleNavProps('/warehouse/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <Warehouse className="w-5 h-5" />
@@ -384,8 +393,9 @@ function SalesSidebar() {
 
         {isAdmin || hasModuleAccess('accounting') && (
           <Link
-            href="/accounting/dashboard"
+            href={moduleEntryHref('/accounting/dashboard')}
             title="Accounting"
+            {...crossModuleNavProps('/accounting/dashboard')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <Building2 className="w-5 h-5" />
@@ -395,8 +405,9 @@ function SalesSidebar() {
 
         {isAdmin || hasModuleAccess('purchases') && (
           <Link
-            href="/purchases"
+            href={moduleEntryHref('/purchases')}
             title="Purchases"
+            {...crossModuleNavProps('/purchases')}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-white/40 hover:text-white hover:bg-white/5"
           >
             <ShoppingCart className="w-5 h-5" />

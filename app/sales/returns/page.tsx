@@ -15,8 +15,9 @@ import {
   Ban, Filter, ArrowUpDown, ClipboardList,
   Truck, Home, Store, CreditCard, Banknote,
   CircleCheck, CircleX, CircleAlert,
-  Receipt, ShoppingCart
+  Receipt, ShoppingCart, Printer, Download
 } from 'lucide-react';
+import PDFService from '../../../lib/pdf-service';
 import { salesReturnService, ReturnModel, ReturnStats, OrderModel, ReturnLineDraft } from '../../api/salesretuns/route';
 
 // ─── TYPES ─────────────────────────────────────────────────────
@@ -540,6 +541,14 @@ export function SalesReturnsPage() {
 
   // ─── View Return Detail ─────────────────────────────────────
 
+  const exportReturn = async (id: string, print = false) => {
+    try {
+      await PDFService.exportSalesReturnPDF(() => salesReturnService.getReturnById(id), print);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Could not export Sales Return');
+    }
+  };
+
   const viewReturnDetail = (returnItem: ReturnModel) => {
     setViewingReturn(returnItem);
   };
@@ -843,6 +852,16 @@ export function SalesReturnsPage() {
                             >
                               <Eye className="w-4 h-4" />
                             </button>
+                            <button type="button" onClick={() => exportReturn(returnItem.id, true)}
+                              title="Print return" aria-label="Print return"
+                              className="rounded-lg p-1.5 text-gray-500 hover:bg-blue-50 hover:text-blue-600">
+                              <Printer className="h-4 w-4" />
+                            </button>
+                            <button type="button" onClick={() => exportReturn(returnItem.id)}
+                              title="Download return PDF" aria-label="Download return PDF"
+                              className="rounded-lg p-1.5 text-gray-500 hover:bg-blue-50 hover:text-blue-600">
+                              <Download className="h-4 w-4" />
+                            </button>
                             {returnItem.returnStatus === 'Pending' && (
                               <>
                                 <button
@@ -970,6 +989,7 @@ export function SalesReturnsPage() {
             setViewingReturn(null);
           }}
           onComplete={handleCompleteReturn}
+          onExport={exportReturn}
           onCancel={(id: string) => {
             setReturnToActOn(id);
             setShowCancelConfirm(true);
@@ -1439,6 +1459,7 @@ function ReturnDetailModal({
   onApprove,
   onReject,
   onComplete,
+  onExport,
   onCancel,
   onDelete,
   formatCurrency,
@@ -1446,7 +1467,21 @@ function ReturnDetailModal({
   getStatusColor,
   getStatusIcon,
   submitting
-}: any) {
+}: {
+  returnItem: ReturnModel;
+  onClose: () => void;
+  onApprove: (id: string) => void;
+  onReject: (id: string) => void;
+  onComplete: (id: string) => void;
+  onExport: (id: string, print?: boolean) => void;
+  onCancel: (id: string) => void;
+  onDelete: (id: string) => void;
+  formatCurrency: (amount: number) => string;
+  formatDate: (date: string) => string;
+  getStatusColor: (status: string) => string;
+  getStatusIcon: (status: string) => React.ReactNode;
+  submitting: boolean;
+}) {
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden shadow-2xl">
@@ -1537,6 +1572,17 @@ function ReturnDetailModal({
                 </div>
               ))}
             </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-3 border-t border-gray-100 pt-4">
+            <button type="button" onClick={() => onExport(returnItem.id, true)}
+              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold text-[#014582] hover:bg-blue-50">
+              <Printer className="h-4 w-4" /> Print
+            </button>
+            <button type="button" onClick={() => onExport(returnItem.id)}
+              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold text-[#014582] hover:bg-blue-50">
+              <Download className="h-4 w-4" /> Download PDF
+            </button>
           </div>
 
           {/* Action Buttons */}

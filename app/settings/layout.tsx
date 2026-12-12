@@ -45,6 +45,8 @@ const NO_SAVE_PATHS = new Set([
   '/settings/backup-restore',
   '/settings/pdf-reports',
   '/settings/purchase-layout',
+  '/settings/balance-sheet-layout',
+  '/settings/sales-layout',
   '/settings/quotation-design',
   '/settings/currency',
   '/settings/themes',

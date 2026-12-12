@@ -13,6 +13,12 @@ import { getStoredFiscalYearId } from '../../../lib/fiscal-year-service';
 import { browserCompanyAuthHeaders } from '../../../lib/company-api-headers';
 import { useCompanyOptional } from '../../../lib/company-context';
 import {
+  buildDashboardCacheKey,
+  DASHBOARD_CACHE_TTL_MS,
+  readDashboardCache,
+  writeDashboardCache,
+} from '../../../lib/dashboard-cache';
+import {
   TradePage,
   TradePageHeader,
   TradeStatCard,
@@ -224,17 +230,41 @@ export default function AccountingDashboard() {
   const { ready: filtersReady, selectedFiscalYearId } = useDashboardFiltersReady();
   const fetchAbortRef = useRef<AbortController | null>(null);
 
+  const makeCacheKey = (timePeriod: string) =>
+    buildDashboardCacheKey({
+      module: 'accounting',
+      period: timePeriod,
+      fiscalYearId: selectedFiscalYearId || getStoredFiscalYearId(),
+      companyId: companyCtx?.activeCompanyId,
+    });
+
   const fetchDashboard = async (
     timePeriod = period,
-    options?: { refresh?: boolean; signal?: AbortSignal }
+    options?: { refresh?: boolean; signal?: AbortSignal; force?: boolean }
   ) => {
+    const fyId = selectedFiscalYearId || getStoredFiscalYearId() || '';
+    const cacheKey = makeCacheKey(timePeriod);
+    const cached = readDashboardCache<DashboardData>(cacheKey, DASHBOARD_CACHE_TTL_MS);
+
+    // Instant paint from shared cache (survives Sales ↔ Accounting switch)
+    if (cached && !options?.force) {
+      setData(cached.data);
+      setLoading(false);
+      setError(null);
+      if (cached.fresh && !options?.refresh) {
+        setRefreshing(false);
+        return;
+      }
+      setRefreshing(true);
+    }
+
     try {
-      if (options?.refresh) setRefreshing(true);
-      else if (!data) setLoading(true);
-      else setRefreshing(true);
+      if (!cached) {
+        if (options?.refresh) setRefreshing(true);
+        else setLoading(true);
+      }
       setError(null);
 
-      const fyId = selectedFiscalYearId || getStoredFiscalYearId() || '';
       const qs = new URLSearchParams({ timePeriod, limit: '10' });
       if (fyId) qs.set('fiscalYearId', fyId);
 
@@ -247,13 +277,14 @@ export default function AccountingDashboard() {
 
       if (result.success && result.data) {
         setData(result.data);
-      } else {
+        writeDashboardCache(cacheKey, result.data);
+      } else if (!cached) {
         setError(result.message || 'Failed to load dashboard');
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
       console.error('Failed to load accounting dashboard:', e);
-      setError('Failed to load dashboard');
+      if (!cached) setError('Failed to load dashboard');
     } finally {
       if (!options?.signal?.aborted) {
         setLoading(false);
@@ -277,6 +308,20 @@ export default function AccountingDashboard() {
   const selectPeriod = (label: string) => {
     if (label === period && isBusy) return;
     setPeriod(label);
+    const cacheKey = makeCacheKey(label);
+    const cached = readDashboardCache<DashboardData>(cacheKey, DASHBOARD_CACHE_TTL_MS);
+    if (cached?.fresh) {
+      setData(cached.data);
+      setLoading(false);
+      setRefreshing(false);
+      setError(null);
+      return;
+    }
+    if (cached) {
+      setData(cached.data);
+      setLoading(false);
+      setError(null);
+    }
     fetchAbortRef.current?.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
@@ -571,7 +616,11 @@ export default function AccountingDashboard() {
                 fetchAbortRef.current?.abort();
                 const controller = new AbortController();
                 fetchAbortRef.current = controller;
-                void fetchDashboard(period, { refresh: true, signal: controller.signal });
+                void fetchDashboard(period, {
+                  refresh: true,
+                  force: true,
+                  signal: controller.signal,
+                });
               }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 text-white text-xs font-semibold hover:bg-white/25 transition-all"
               aria-label="Refresh dashboard"

@@ -9,6 +9,7 @@ import {
   savePDFAsync,
   PDFGeneratorData,
 } from './pdf-generator';
+import type { SalesDocumentKind } from './pdf-sales-document';
 import type { PurchaseDocument } from './pdf-purchase-document';
 
 /**
@@ -115,12 +116,17 @@ export class PDFService {
     document: PurchaseDocument | (() => Promise<PurchaseDocument>),
     companyInfo?: any
   ) {
+    await this.printPdfFrom(async () => {
+      const data = typeof document === 'function' ? await document() : document;
+      return this.generatePurchaseDocumentPDFBlob(data, companyInfo);
+    });
+  }
+
+  static async printPdfFrom(loadBlob: () => Promise<Blob>) {
     const printWindow = window.open('', '_blank');
     if (!printWindow) throw new Error('Pop-up blocked. Allow pop-ups to print.');
     try {
-      const data = typeof document === 'function' ? await document() : document;
-      const blob = await this.generatePurchaseDocumentPDFBlob(data, companyInfo);
-      await this.printPdfBlob(blob, printWindow);
+      await this.printPdfBlob(await loadBlob(), printWindow);
     } catch (error) {
       printWindow.close();
       throw error;
@@ -131,16 +137,37 @@ export class PDFService {
     await this.downloadPurchaseDocumentPDF({ kind: 'order', data: orderData }, companyInfo, filename);
   }
 
+  private static async selectedSalesDocumentPdf(kind: SalesDocumentKind, data: any, company: any) {
+    const { resolveSalesPrintLayout } = await import('./sales-print-settings');
+    const selected = await resolveSalesPrintLayout();
+    const layout = selected || (await this.getSelectedInvoiceLayout() === 'sales_tax' || kind === 'return'
+      ? 'sales_tax' : null);
+    if (!layout) return null;
+    const { generateSalesDocumentPdf } = await import('./pdf-sales-document');
+    return { layout, pdf: await generateSalesDocumentPdf(kind, data, layout, company) };
+  }
+
+  static async exportSalesReturnPDF(loadReturn: () => Promise<import('../app/api/salesretuns/route').ReturnModel>, print = false) {
+    const loadPdf = async () => {
+      const data = await loadReturn();
+      const result = await this.selectedSalesDocumentPdf('return', data, this.getCompanyInfo());
+      if (!result) throw new Error('Could not generate Sales Return PDF');
+      return { ...result, number: data.returnNumber };
+    };
+    if (print) {
+      await this.printPdfFrom(async () => (await loadPdf()).pdf.output('blob'));
+    } else {
+      const { pdf, number } = await loadPdf();
+      pdf.save(`Sales_Return_${number}.pdf`);
+    }
+  }
+
   static async downloadSalesOrderPDF(orderData: any, companyInfo?: any, filename?: string): Promise<void> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
     const number = orderData.orderNumber || 'order';
-    if ((await this.getSelectedInvoiceLayout()) === 'sales_tax') {
-      const { downloadSalesTaxOrderPDF } = require('./pdf-sales-tax-invoice');
-      await downloadSalesTaxOrderPDF(
-        orderData,
-        finalCompanyInfo,
-        filename || `Sales_Order_${number}.pdf`
-      );
+    const selected = await this.selectedSalesDocumentPdf('order', orderData, finalCompanyInfo);
+    if (selected) {
+      selected.pdf.save(filename || `Sales_Order_${number}.pdf`);
       return;
     }
     const { createSalesOrderPDFData } = require('./pdf-generator');
@@ -150,10 +177,8 @@ export class PDFService {
 
   static async generateSalesOrderPDFBlob(orderData: any, companyInfo?: any): Promise<Blob> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    if ((await this.getSelectedInvoiceLayout()) === 'sales_tax') {
-      const { generateSalesTaxOrderPDFBlob } = require('./pdf-sales-tax-invoice');
-      return generateSalesTaxOrderPDFBlob(orderData, finalCompanyInfo);
-    }
+    const selected = await this.selectedSalesDocumentPdf('order', orderData, finalCompanyInfo);
+    if (selected) return selected.pdf.output('blob');
     const { createSalesOrderPDFData } = require('./pdf-generator');
     const pdfData = createSalesOrderPDFData(orderData, finalCompanyInfo);
     return this.generatePDFBlob(pdfData);
@@ -162,13 +187,9 @@ export class PDFService {
   static async downloadDeliveryPDF(deliveryData: any, companyInfo?: any, filename?: string): Promise<void> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
     const number = deliveryData.deliveryNumber || 'delivery';
-    if ((await this.getSelectedInvoiceLayout()) === 'sales_tax') {
-      const { downloadSalesTaxDeliveryPDF } = require('./pdf-sales-tax-invoice');
-      await downloadSalesTaxDeliveryPDF(
-        deliveryData,
-        finalCompanyInfo,
-        filename || `Delivery_Note_${number}.pdf`
-      );
+    const selected = await this.selectedSalesDocumentPdf('delivery', deliveryData, finalCompanyInfo);
+    if (selected) {
+      selected.pdf.save(filename || `Delivery_Note_${number}.pdf`);
       return;
     }
     // Fallback classic: reuse sales-order style mapping for delivery payload
@@ -193,10 +214,8 @@ export class PDFService {
 
   static async generateDeliveryPDFBlob(deliveryData: any, companyInfo?: any): Promise<Blob> {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
-    if ((await this.getSelectedInvoiceLayout()) === 'sales_tax') {
-      const { generateSalesTaxDeliveryPDFBlob } = require('./pdf-sales-tax-invoice');
-      return generateSalesTaxDeliveryPDFBlob(deliveryData, finalCompanyInfo);
-    }
+    const selected = await this.selectedSalesDocumentPdf('delivery', deliveryData, finalCompanyInfo);
+    if (selected) return selected.pdf.output('blob');
     const { createSalesOrderPDFData } = require('./pdf-generator');
     const pdfData = createSalesOrderPDFData(
       {
@@ -217,8 +236,7 @@ export class PDFService {
   }
 
   static async printDeliveryPDF(deliveryData: any, companyInfo?: any): Promise<void> {
-    const blob = await this.generateDeliveryPDFBlob(deliveryData, companyInfo);
-    await this.printPdfBlob(blob);
+    await this.printPdfFrom(() => this.generateDeliveryPDFBlob(deliveryData, companyInfo));
   }
 
   /** Open a PDF blob in a new tab and trigger print. */
@@ -254,8 +272,7 @@ export class PDFService {
   }
 
   static async printSalesOrderPDF(orderData: any, companyInfo?: any): Promise<void> {
-    const blob = await this.generateSalesOrderPDFBlob(orderData, companyInfo);
-    await this.printPdfBlob(blob);
+    await this.printPdfFrom(() => this.generateSalesOrderPDFBlob(orderData, companyInfo));
   }
 
   static async printGoodsReceivingPDF(grnData: any, companyInfo?: any): Promise<void> {
@@ -271,15 +288,13 @@ export class PDFService {
     const number = invoiceData.invoiceNumber || 'invoice';
     const isSales = Boolean(invoiceData.customerName || invoiceData.customerId);
 
-    // Sales Tax Invoice format (selected in Settings → PDF Reports)
-    if (isSales && (await this.getSelectedInvoiceLayout()) === 'sales_tax') {
-      const { downloadSalesTaxInvoicePDF } = require('./pdf-sales-tax-invoice');
-      await downloadSalesTaxInvoicePDF(
-        invoiceData,
-        finalCompanyInfo,
-        filename || `Sales_Tax_Invoice_${number}.pdf`
-      );
-      return;
+    if (isSales) {
+      const selected = await this.selectedSalesDocumentPdf('invoice', invoiceData, finalCompanyInfo);
+      if (selected) {
+        const prefix = selected.layout === 'sales_tax' ? 'Sales_Tax_Invoice' : 'Sales_Invoice';
+        selected.pdf.save(filename || `${prefix}_${number}.pdf`);
+        return;
+      }
     }
 
     const { createInvoicePDFData } = require('./pdf-generator');
@@ -321,9 +336,9 @@ export class PDFService {
     const finalCompanyInfo = companyInfo || this.getCompanyInfo();
     const isSales = Boolean(invoiceData.customerName || invoiceData.customerId);
 
-    if (isSales && (await this.getSelectedInvoiceLayout()) === 'sales_tax') {
-      const { generateSalesTaxInvoicePDFBlob } = require('./pdf-sales-tax-invoice');
-      return generateSalesTaxInvoicePDFBlob(invoiceData, finalCompanyInfo);
+    if (isSales) {
+      const selected = await this.selectedSalesDocumentPdf('invoice', invoiceData, finalCompanyInfo);
+      if (selected) return selected.pdf.output('blob');
     }
 
     const { createInvoicePDFData } = require('./pdf-generator');
@@ -333,8 +348,7 @@ export class PDFService {
 
   /** Open invoice PDF in a new tab and trigger the browser print dialog. */
   static async printInvoicePDF(invoiceData: any, companyInfo?: any): Promise<void> {
-    const blob = await this.generateInvoicePDFBlob(invoiceData, companyInfo);
-    await this.printPdfBlob(blob);
+    await this.printPdfFrom(() => this.generateInvoicePDFBlob(invoiceData, companyInfo));
   }
 
   /** Layout chosen in Settings → PDF Reports (classic / modern / minimal / sales_tax). */

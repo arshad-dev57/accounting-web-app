@@ -26,7 +26,7 @@ export interface PurchaseInvoiceModel {
   termsConditions?: string | null;
   internalNotes?: string | null;
   locationId?: string | null;
-  location?: { id: string; name: string; code?: string | null } | null;
+  location?: { id: string; name: string; code?: string | null; address?: string | null } | null;
   isInstallmentPurchase?: boolean;
   downPaymentAmount?: number;
   installmentCount?: number | null;
@@ -45,6 +45,7 @@ export interface PurchaseInvoiceModel {
     taxId?: string | null;
     phone?: string | null;
     email?: string | null;
+    code?: string | null;
   } | null;
   purchaseOrderId?: string;
   purchaseOrderNumber?: string;
@@ -98,6 +99,7 @@ export interface PurchaseInvoiceModel {
   inventoryAccountId?: string;
   apAccountId?: string;
   createdBy: string;
+  creator?: { firstName?: string; lastName?: string } | null;
   updatedBy?: string;
   isActive: boolean;
   isDeleted: boolean;
@@ -128,7 +130,7 @@ export interface PurchaseInvoiceItemModel {
   discount: number;
   taxRate: number;
   hsCode?: string | null;
-  product?: { name?: string; sku?: string; hsCode?: string | null } | null;
+  product?: { name?: string; sku?: string; hsCode?: string | null; stockUnitName?: string } | null;
   taxAmount: number;
   lineTotal: number;
   notes?: string;

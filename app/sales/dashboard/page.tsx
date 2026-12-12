@@ -43,6 +43,12 @@ import { useModulePageVisible } from '../../../components/ModuleViewHost';
 import { browserCompanyAuthHeaders } from '../../../lib/company-api-headers';
 import { useCompanyOptional } from '../../../lib/company-context';
 import {
+  buildDashboardCacheKey,
+  DASHBOARD_CACHE_TTL_MS,
+  readDashboardCache,
+  writeDashboardCache,
+} from '../../../lib/dashboard-cache';
+import {
   TradePage,
   TradePageHeader,
   TradeStatCard,
@@ -215,32 +221,36 @@ export function SalesDashboardPage() {
   const { selectedFiscalYear } = useFiscalYear();
   const { ready: filtersReady, selectedFiscalYearId } = useDashboardFiltersReady();
   const fetchAbortRef = useRef<AbortController | null>(null);
-  const dashboardCacheRef = useRef<Map<string, { data: DashboardData; fetchedAt: number }>>(
-    new Map()
-  );
-  const CACHE_TTL_MS = 60_000;
   const isPageVisible = useModulePageVisible();
 
   const canSeeCredits = isAdmin || hasSubPageAccess('sales', 'credits');
+
+  const makeCacheKey = (p: string) =>
+    buildDashboardCacheKey({
+      module: 'sales',
+      period: p,
+      fiscalYearId: selectedFiscalYearId || getStoredFiscalYearId(),
+      companyId: companyCtx?.activeCompanyId,
+    });
 
   const fetchDashboard = async (
     p = period,
     options?: { refresh?: boolean; signal?: AbortSignal; force?: boolean }
   ) => {
     const fyId = selectedFiscalYearId || getStoredFiscalYearId() || '';
-    const cacheKey = `${p}_${fyId || 'none'}_${companyCtx?.activeCompanyId || 'default'}`;
-    const cached = dashboardCacheRef.current.get(cacheKey);
-    const cacheFresh =
-      !options?.force &&
-      !options?.refresh &&
-      cached &&
-      Date.now() - cached.fetchedAt < CACHE_TTL_MS;
+    const cacheKey = makeCacheKey(p);
+    const cached = readDashboardCache<DashboardData>(cacheKey, DASHBOARD_CACHE_TTL_MS);
 
-    if (cacheFresh && cached) {
+    // Instant paint from shared cache (survives module switch)
+    if (cached && !options?.force) {
       setData(cached.data);
       setLoading(false);
-      setRefreshing(false);
-      return;
+      if (cached.fresh && !options?.refresh) {
+        setRefreshing(false);
+        return;
+      }
+      // Stale: keep showing cache, soft-refresh in background
+      setRefreshing(true);
     }
 
     if (!options?.signal) {
@@ -251,9 +261,10 @@ export function SalesDashboardPage() {
     }
 
     try {
-      if (options?.refresh) setRefreshing(true);
-      else if (!data) setLoading(true);
-      else setRefreshing(true);
+      if (!cached) {
+        if (options?.refresh) setRefreshing(true);
+        else setLoading(true);
+      }
 
       const qs = new URLSearchParams({ period: p });
       if (fyId) qs.set('fiscalYearId', fyId);
@@ -268,10 +279,7 @@ export function SalesDashboardPage() {
 
       if (result.success && result.data) {
         setData(result.data);
-        dashboardCacheRef.current.set(cacheKey, {
-          data: result.data,
-          fetchedAt: Date.now(),
-        });
+        writeDashboardCache(cacheKey, result.data);
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
@@ -303,16 +311,19 @@ export function SalesDashboardPage() {
     setPeriodLabel(label);
     setPeriod(value);
     setLoadingMessage(`Loading ${label.toLowerCase()} data...`);
-    const fyId = selectedFiscalYearId || getStoredFiscalYearId() || '';
-    const cacheKey = `${value}_${fyId || 'none'}_${companyCtx?.activeCompanyId || 'default'}`;
-    const cached = dashboardCacheRef.current.get(cacheKey);
-    if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+    const cacheKey = makeCacheKey(value);
+    const cached = readDashboardCache<DashboardData>(cacheKey, DASHBOARD_CACHE_TTL_MS);
+    if (cached?.fresh) {
       setData(cached.data);
       setLoading(false);
       setRefreshing(false);
       return;
     }
-    fetchDashboard(value);
+    if (cached) {
+      setData(cached.data);
+      setLoading(false);
+    }
+    void fetchDashboard(value, { refresh: true });
   };
 
   const orders = data?.orders;
