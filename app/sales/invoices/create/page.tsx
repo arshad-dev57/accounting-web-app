@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
-  ArrowLeft, Search, Calendar, Package, Truck, Receipt,
+  ArrowLeft, Search, Package, Truck, Receipt, PenLine, User, FileText,
   CheckCircle, Loader2, X, ChevronLeft, ChevronRight, AlertCircle
 } from 'lucide-react';
 import { SalesNumberInput } from '@/components/sales/sales-number-input';
@@ -13,6 +13,17 @@ import { useCurrency } from '@/lib/currency-context';
 import { useCompanyBusinessConfig } from '@/lib/company-business-config';
 import { INSTALLMENT_FREQUENCIES } from '@/lib/business-options';
 import { browserCompanyAuthHeaders } from '@/lib/company-api-headers';
+import { ProductPicker, type PickedProduct } from '@/manufacturing/_components/ProductPicker';
+import { customerService } from '@/api/customer/route';
+import {
+  PAYMENT_TERM_OPTIONS,
+  SHIPPING_METHODS,
+  DELIVERY_TERMS,
+  toAmount,
+  addDaysToDate,
+  asText,
+  formatAddressText,
+} from '@/components/sales-invoices/sales-invoice-shared';
 
 interface SourceItem {
   id?: string;
@@ -42,7 +53,7 @@ interface SourceDocument {
 
 interface LineDraft {
   sourceId: string;
-  sourceType: 'order' | 'delivery';
+  sourceType: 'order' | 'delivery' | 'manual';
   docNumber: string;
   orderId?: string;
   deliveryId?: string;
@@ -57,12 +68,22 @@ interface LineDraft {
   selected: boolean;
 }
 
+interface ManualCustomer {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  billingAddress?: string;
+  shippingAddress?: string;
+}
+
 export default function CreateInvoicePage() {
   const router = useRouter();
   const { formatAmount, symbol: currencySymbol } = useCurrency();
 
-  // Tab: orders vs deliveries
-  const [sourceTab, setSourceTab] = useState<'orders' | 'deliveries'>('orders');
+  // Tab: orders vs deliveries vs manual
+  const [sourceTab, setSourceTab] = useState<'orders' | 'deliveries' | 'manual'>('orders');
+  const isManual = sourceTab === 'manual';
 
   // Sources list state
   const [availableDocs, setAvailableDocs] = useState<SourceDocument[]>([]);
@@ -78,10 +99,27 @@ export default function CreateInvoicePage() {
   const [selectedDocs, setSelectedDocs] = useState<SourceDocument[]>([]);
   const [lineDrafts, setLineDrafts] = useState<LineDraft[]>([]);
 
+  // Manual customer + product picker
+  const [manualCustomer, setManualCustomer] = useState<ManualCustomer | null>(null);
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerResults, setCustomerResults] = useState<any[]>([]);
+  const [customerLoading, setCustomerLoading] = useState(false);
+
   // Invoice header form fields
   const [paymentTerms, setPaymentTerms] = useState('Net 30');
   const [dueDate, setDueDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [referenceNo, setReferenceNo] = useState('');
+  const [shippingMethod, setShippingMethod] = useState('');
+  const [deliveryTerms, setDeliveryTerms] = useState('');
+  const [billingAddress, setBillingAddress] = useState<string>('');
+  const [shippingAddress, setShippingAddress] = useState<string>('');
+  const [termsConditions, setTermsConditions] = useState<string>('');
+  const [internalNotes, setInternalNotes] = useState<string>('');
+  const [shippingCharges, setShippingCharges] = useState('');
+  const [otherCharges, setOtherCharges] = useState('');
+  const [roundOff, setRoundOff] = useState('');
   const [isInstallmentSale, setIsInstallmentSale] = useState(false);
   const [downPaymentAmount, setDownPaymentAmount] = useState('');
   const [installmentCount, setInstallmentCount] = useState('6');
@@ -101,6 +139,11 @@ export default function CreateInvoicePage() {
 
   // Fetch available orders or deliveries for invoicing
   const fetchAvailableDocs = useCallback(async () => {
+    if (sourceTab === 'manual') {
+      setAvailableDocs([]);
+      setIsLoadingDocs(false);
+      return;
+    }
     setIsLoadingDocs(true);
     setFormError('');
     try {
@@ -180,14 +223,86 @@ export default function CreateInvoicePage() {
   }, [fetchAvailableDocs]);
 
   // Tab or Search change
-  const handleTabChange = (tab: 'orders' | 'deliveries') => {
+  const handleTabChange = (tab: 'orders' | 'deliveries' | 'manual') => {
     setSourceTab(tab);
     setCurrentPage(1);
+    setSelectedDocs([]);
+    setLineDrafts([]);
+    setFormError('');
+    if (tab !== 'manual') {
+      setManualCustomer(null);
+    }
   };
 
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
     setCurrentPage(1);
+  };
+
+  useEffect(() => {
+    if (!customerPickerOpen) return;
+    const t = setTimeout(async () => {
+      setCustomerLoading(true);
+      try {
+        if (customerSearch.trim().length >= 2) {
+          const list = await customerService.searchCustomers(customerSearch.trim(), 20);
+          setCustomerResults(Array.isArray(list) ? list : []);
+        } else {
+          const res = await customerService.getCustomers({ page: 1, limit: 20 });
+          setCustomerResults(res.data || res || []);
+        }
+      } catch {
+        setCustomerResults([]);
+      } finally {
+        setCustomerLoading(false);
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [customerSearch, customerPickerOpen]);
+
+  const selectManualCustomer = (c: any) => {
+    // Only real address fields — never preferences / CRM metadata JSON
+    const addr =
+      formatAddressText(c.billingAddress) ||
+      formatAddressText(c.address) ||
+      '';
+    const ship = formatAddressText(c.shippingAddress) || addr;
+    setManualCustomer({
+      id: c.id,
+      name: c.name,
+      email: c.email,
+      phone: c.phone,
+      billingAddress: addr,
+      shippingAddress: ship,
+    });
+    setBillingAddress(addr);
+    setShippingAddress(ship);
+    setCustomerPickerOpen(false);
+  };
+
+  const addManualProducts = (products: PickedProduct[]) => {
+    if (!products?.length) return;
+    setLineDrafts((prev) => {
+      const next = [...prev];
+      for (const p of products) {
+        if (next.some((l) => l.productId === p.id && l.sourceType === 'manual')) continue;
+        next.push({
+          sourceId: 'manual',
+          sourceType: 'manual',
+          docNumber: 'Manual',
+          productId: p.id,
+          productName: p.name,
+          sku: p.sku || '',
+          maxQuantity: 999999,
+          quantity: 1,
+          unitPrice: Number(p.sellingPrice ?? 0) || 0,
+          discount: 0,
+          taxRate: 0,
+          selected: true,
+        });
+      }
+      return next;
+    });
   };
 
   // Toggle selection of a source document (Order or Delivery)
@@ -285,14 +400,36 @@ export default function CreateInvoicePage() {
       sum + ((l.quantity * l.unitPrice * (1 - (l.discount || 0) / 100)) * (l.taxRate || 0)) / 100,
     0
   );
-  const grandTotal = taxableTotal + totalTax;
+  const shippingAmt = Math.max(0, toAmount(shippingCharges));
+  const otherAmt = Math.max(0, toAmount(otherCharges));
+  const roundOffAmt = toAmount(roundOff);
+  const grandTotal = taxableTotal + totalTax + shippingAmt + otherAmt + roundOffAmt;
+
+  const furtherDetailsPayload = () => ({
+    referenceNo: asText(referenceNo) || null,
+    shippingMethod: asText(shippingMethod) || null,
+    deliveryTerms: asText(deliveryTerms) || null,
+    billingAddress: formatAddressText(billingAddress) || asText(billingAddress) || null,
+    shippingAddress: formatAddressText(shippingAddress) || asText(shippingAddress) || null,
+    termsConditions: asText(termsConditions) || null,
+    internalNotes: asText(internalNotes) || null,
+    shippingCharges: shippingAmt,
+    otherCharges: otherAmt,
+    roundOff: roundOffAmt,
+    notes: asText(notes) || null,
+  });
 
   // Submit invoice creation
   const handleSubmitInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
 
-    if (selectedDocs.length === 0) {
+    if (isManual) {
+      if (!manualCustomer?.id) {
+        setFormError('⚠️ Please select a customer for the manual invoice.');
+        return;
+      }
+    } else if (selectedDocs.length === 0) {
       setFormError('⚠️ Please select at least one Sales Order or Delivery from the list.');
       return;
     }
@@ -302,20 +439,19 @@ export default function CreateInvoicePage() {
       return;
     }
 
-    const overMax = activeItems.find((l) => Number(l.quantity) > Number(l.maxQuantity));
-    if (overMax) {
-      setFormError(
-        `⚠️ Quantity for ${overMax.productName} exceeds remaining to invoice (${overMax.maxQuantity}).`
-      );
-      return;
+    if (!isManual) {
+      const overMax = activeItems.find((l) => Number(l.quantity) > Number(l.maxQuantity));
+      if (overMax) {
+        setFormError(
+          `⚠️ Quantity for ${overMax.productName} exceeds remaining to invoice (${overMax.maxQuantity}).`
+        );
+        return;
+      }
     }
 
     try {
       setIsSubmitting(true);
       const headers = browserCompanyAuthHeaders();
-
-      const orderIds = selectedDocs.filter((d) => d.type === 'order').map((d) => d.id);
-      const deliveryIds = selectedDocs.filter((d) => d.type === 'delivery').map((d) => d.id);
 
       if (isInstallmentSale) {
         const count = parseInt(installmentCount, 10);
@@ -326,38 +462,69 @@ export default function CreateInvoicePage() {
         }
       }
 
-      const payload: Record<string, unknown> = {
-        orderIds,
-        deliveryIds,
-        dueDate,
-        paymentTerms,
-        notes: notes.trim() || null,
-        locationId: selectedDocs[0]?.locationId || undefined,
-        items: activeItems.map((l) => ({
-          orderId: l.orderId,
-          deliveryId: l.deliveryId,
-          productId: l.productId,
-          productName: l.productName,
-          sku: l.sku,
-          quantity: l.quantity,
-          unitPrice: l.unitPrice,
-          discount: l.discount,
-          taxRate: l.taxRate,
-        })),
-      };
+      const extras = furtherDetailsPayload();
+      const installmentFields = isInstallmentSale
+        ? {
+            isInstallmentSale: true,
+            downPaymentAmount: Number(downPaymentAmount) || 0,
+            installmentCount: parseInt(installmentCount, 10),
+            installmentFrequency,
+          }
+        : {};
 
-      if (isInstallmentSale) {
-        payload.isInstallmentSale = true;
-        payload.downPaymentAmount = Number(downPaymentAmount) || 0;
-        payload.installmentCount = parseInt(installmentCount, 10);
-        payload.installmentFrequency = installmentFrequency;
+      let response: Response;
+      if (isManual) {
+        response = await fetch('/api/sales-invoices', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            customerId: manualCustomer!.id,
+            customerName: manualCustomer!.name,
+            customerEmail: manualCustomer!.email,
+            customerPhone: manualCustomer!.phone,
+            dueDate,
+            paymentTerms,
+            ...extras,
+            ...installmentFields,
+            items: activeItems.map((l) => ({
+              productId: l.productId,
+              productName: l.productName,
+              sku: l.sku,
+              quantity: l.quantity,
+              unitPrice: l.unitPrice,
+              discount: l.discount,
+              taxRate: l.taxRate,
+            })),
+          }),
+        });
+      } else {
+        const orderIds = selectedDocs.filter((d) => d.type === 'order').map((d) => d.id);
+        const deliveryIds = selectedDocs.filter((d) => d.type === 'delivery').map((d) => d.id);
+        response = await fetch('/api/sales-invoices/create-multi', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            orderIds,
+            deliveryIds,
+            dueDate,
+            paymentTerms,
+            locationId: selectedDocs[0]?.locationId || undefined,
+            ...extras,
+            ...installmentFields,
+            items: activeItems.map((l) => ({
+              orderId: l.orderId,
+              deliveryId: l.deliveryId,
+              productId: l.productId,
+              productName: l.productName,
+              sku: l.sku,
+              quantity: l.quantity,
+              unitPrice: l.unitPrice,
+              discount: l.discount,
+              taxRate: l.taxRate,
+            })),
+          }),
+        });
       }
-
-      const response = await fetch('/api/sales-invoices/create-multi', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
 
       const result = await response.json();
 
@@ -389,7 +556,7 @@ export default function CreateInvoicePage() {
             <Receipt className="w-7 h-7 text-[#014582]" /> Create Sales Invoice
           </h1>
           <p className="text-xs text-gray-500 mt-1">
-            Select pending Sales Orders or Sales Deliveries for the same customer to create a single invoice.
+            Create from sales orders, deliveries, or manually — with shipping, charges and terms like purchase invoices.
           </p>
         </div>
 
@@ -402,7 +569,7 @@ export default function CreateInvoicePage() {
         </div>
       )}
 
-      {/* ── STEP 1: SOURCE DOCUMENTS SELECTION (ORDERS / DELIVERIES) ─────────── */}
+      {/* ── STEP 1: SOURCE DOCUMENTS SELECTION (ORDERS / DELIVERIES / MANUAL) ─────────── */}
       <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           {/* Source Selector Tabs */}
@@ -429,9 +596,21 @@ export default function CreateInvoicePage() {
             >
               <Truck className="w-4 h-4" /> Sales Deliveries
             </button>
+            <button
+              type="button"
+              onClick={() => handleTabChange('manual')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-md text-xs font-bold transition-all ${
+                sourceTab === 'manual'
+                  ? 'bg-white text-[#014582] shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <PenLine className="w-4 h-4" /> Manual
+            </button>
           </div>
 
           {/* Search Bar */}
+          {!isManual && (
           <div className="w-full sm:w-80 relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
             <input
@@ -451,17 +630,46 @@ export default function CreateInvoicePage() {
               </button>
             )}
           </div>
+          )}
         </div>
 
+        {isManual && (
+          <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                  <User className="w-4 h-4 text-[#014582]" /> Customer
+                </p>
+                {manualCustomer ? (
+                  <p className="text-sm text-gray-700 mt-1">
+                    <strong>{manualCustomer.name}</strong>
+                    {manualCustomer.phone ? ` · ${manualCustomer.phone}` : ''}
+                    {manualCustomer.email ? ` · ${manualCustomer.email}` : ''}
+                  </p>
+                ) : (
+                  <p className="text-xs text-gray-500 mt-1">Select a customer to bill manually (no order/delivery required).</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCustomerPickerOpen(true)}
+                className="px-4 py-2 rounded-lg bg-[#014582] text-white text-sm font-semibold"
+              >
+                {manualCustomer ? 'Change customer' : 'Select customer'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Source Documents Table */}
-        {isLoadingDocs ? (
+        {!isManual && isLoadingDocs ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-8 h-8 animate-spin text-[#014582]" />
             <span className="ml-3 text-sm text-gray-500 font-medium">
               Loading available {sourceTab}...
             </span>
           </div>
-        ) : availableDocs.length > 0 ? (
+        ) : !isManual && availableDocs.length > 0 ? (
           <div className="border border-gray-200 rounded-lg overflow-hidden">
             <table className="w-full text-sm text-left">
               <thead className="bg-gray-50 text-xs uppercase font-semibold text-gray-500 border-b border-gray-200">
@@ -531,7 +739,7 @@ export default function CreateInvoicePage() {
               </tbody>
             </table>
           </div>
-        ) : (
+        ) : !isManual ? (
           <div className="p-8 border-2 border-dashed border-gray-200 rounded-xl text-center space-y-2">
             <Package className="w-8 h-8 text-gray-400 mx-auto opacity-50" />
             <p className="text-sm font-semibold text-gray-700">
@@ -543,10 +751,10 @@ export default function CreateInvoicePage() {
                 : `All ${sourceTab} for this location are either fully invoiced or completed.`}
             </p>
           </div>
-        )}
+        ) : null}
 
         {/* Pagination Controls */}
-        {totalPages > 1 && (
+        {!isManual && totalPages > 1 && (
           <div className="flex items-center justify-between pt-2">
             <p className="text-xs text-gray-500">
               Showing {availableDocs.length} of {totalRecords} records
@@ -577,9 +785,10 @@ export default function CreateInvoicePage() {
       </section>
 
       {/* ── STEP 2: SELECTED DOCUMENTS SUMMARY & INVOICE ITEMS FORM ────────── */}
-      {selectedDocs.length > 0 && (
+      {(selectedDocs.length > 0 || (isManual && manualCustomer)) && (
         <form onSubmit={handleSubmitInvoice} className="space-y-6">
           {/* Selected Docs Banner */}
+          {!isManual ? (
           <div className="bg-[#014582]/10 border border-[#014582]/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
@@ -608,16 +817,39 @@ export default function CreateInvoicePage() {
               Deselect All Documents
             </button>
           </div>
+          ) : (
+          <div className="bg-[#014582]/10 border border-[#014582]/30 rounded-xl p-4">
+            <div className="flex items-center gap-2">
+              <CheckCircle className="w-5 h-5 text-[#014582]" />
+              <h3 className="font-bold text-gray-900">
+                Manual invoice for <span className="text-[#014582]">{manualCustomer?.name}</span>
+              </h3>
+            </div>
+          </div>
+          )}
 
           {/* Line Items Selection & Editable Quantities / Prices */}
           <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
               <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
                 <Package className="w-5 h-5 text-[#014582]" /> Invoice Line Items & Pricing
               </h3>
-              <span className="text-xs font-semibold text-sky-800 bg-sky-50 px-3 py-1 rounded-full border border-sky-100">
-                {activeItems.length} line item(s) selected
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {isManual && (
+                  <div className="min-w-[220px] max-w-sm">
+                    <ProductPicker
+                      selected={[]}
+                      onChange={addManualProducts}
+                      multiple
+                      placeholder="Add products…"
+                      allLocations
+                    />
+                  </div>
+                )}
+                <span className="text-xs font-semibold text-sky-800 bg-sky-50 px-3 py-1 rounded-full border border-sky-100">
+                  {activeItems.length} line item(s) selected
+                </span>
+              </div>
             </div>
 
             <div className="border border-gray-200 rounded-lg overflow-hidden">
@@ -693,14 +925,12 @@ export default function CreateInvoicePage() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           {line.selected ? (
-                            <input
-                              type="number"
+                            <SalesNumberInput
                               min={0}
                               max={100}
                               value={line.discount}
-                              onChange={(e) =>
-                                handleUpdateItemField(index, 'discount', parseFloat(e.target.value) || 0)
-                              }
+                              onChange={(val) => handleUpdateItemField(index, 'discount', val)}
+                              placeholder="0"
                               className="w-16 px-2 py-1 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-[#014582] text-right inline-block"
                             />
                           ) : (
@@ -709,14 +939,12 @@ export default function CreateInvoicePage() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           {line.selected ? (
-                            <input
-                              type="number"
+                            <SalesNumberInput
                               min={0}
                               max={100}
                               value={line.taxRate}
-                              onChange={(e) =>
-                                handleUpdateItemField(index, 'taxRate', parseFloat(e.target.value) || 0)
-                              }
+                              onChange={(val) => handleUpdateItemField(index, 'taxRate', val)}
+                              placeholder="0"
                               className="w-16 px-2 py-1 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-[#014582] text-right inline-block"
                             />
                           ) : (
@@ -734,6 +962,80 @@ export default function CreateInvoicePage() {
             </div>
           </section>
 
+          {/* Delivery, Notes & Terms (further details — same idea as purchase invoices) */}
+          <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
+            <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+              <FileText className="w-5 h-5 text-[#014582]" /> Delivery, Notes & Terms
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Shipping method</label>
+                <select
+                  value={shippingMethod}
+                  onChange={(e) => setShippingMethod(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
+                >
+                  <option value="">Select…</option>
+                  {SHIPPING_METHODS.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Delivery terms</label>
+                <select
+                  value={deliveryTerms}
+                  onChange={(e) => setDeliveryTerms(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
+                >
+                  <option value="">Select…</option>
+                  {DELIVERY_TERMS.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Billing address</label>
+                <textarea
+                  rows={2}
+                  value={formatAddressText(billingAddress) || (typeof billingAddress === 'string' && !billingAddress.trim().startsWith('{') ? billingAddress : '')}
+                  onChange={(e) => setBillingAddress(String(e.target.value ?? ''))}
+                  placeholder="Street, city, country"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Shipping address</label>
+                <textarea
+                  rows={2}
+                  value={formatAddressText(shippingAddress) || (typeof shippingAddress === 'string' && !shippingAddress.trim().startsWith('{') ? shippingAddress : '')}
+                  onChange={(e) => setShippingAddress(String(e.target.value ?? ''))}
+                  placeholder="Street, city, country"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Terms & conditions</label>
+                <textarea
+                  rows={2}
+                  value={termsConditions}
+                  onChange={(e) => setTermsConditions(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Internal notes</label>
+                <textarea
+                  rows={2}
+                  value={internalNotes}
+                  onChange={(e) => setInternalNotes(e.target.value)}
+                  placeholder="Not shown on customer PDF"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
+                />
+              </div>
+            </div>
+          </section>
+
           {/* Header Details & Financial Totals */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <section className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
@@ -748,13 +1050,19 @@ export default function CreateInvoicePage() {
                   </label>
                   <select
                     value={paymentTerms}
-                    onChange={(e) => setPaymentTerms(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setPaymentTerms(next);
+                      const opt = PAYMENT_TERM_OPTIONS.find((o) => o.value === next);
+                      if (opt && opt.days != null) {
+                        setDueDate(addDaysToDate(new Date().toISOString().slice(0, 10), opt.days));
+                      }
+                    }}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
                   >
-                    <option value="Net 30">Net 30 (30 Days)</option>
-                    <option value="Net 15">Net 15 (15 Days)</option>
-                    <option value="Due on Receipt">Due on Receipt</option>
-                    <option value="Cash">Cash / Immediate</option>
+                    {PAYMENT_TERM_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>{o.value}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -768,6 +1076,17 @@ export default function CreateInvoicePage() {
                     onChange={(e) => setDueDate(e.target.value)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
                     required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Reference No.</label>
+                  <input
+                    type="text"
+                    value={referenceNo}
+                    onChange={(e) => setReferenceNo(e.target.value)}
+                    placeholder="Customer PO / reference"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
                   />
                 </div>
 
@@ -872,6 +1191,41 @@ export default function CreateInvoicePage() {
                   <span>Tax Total</span>
                   <span className="font-semibold text-gray-900">{formatAmount(totalTax)}</span>
                 </div>
+                <div className="flex items-center justify-between gap-3 text-gray-600">
+                  <span>Shipping</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={shippingCharges}
+                    onChange={(e) => setShippingCharges(e.target.value)}
+                    className="w-28 px-2 py-1 border border-gray-300 rounded text-right text-sm"
+                    placeholder="0.00"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 text-gray-600">
+                  <span>Other charges</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={otherCharges}
+                    onChange={(e) => setOtherCharges(e.target.value)}
+                    className="w-28 px-2 py-1 border border-gray-300 rounded text-right text-sm"
+                    placeholder="0.00"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 text-gray-600">
+                  <span>Round off</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={roundOff}
+                    onChange={(e) => setRoundOff(e.target.value)}
+                    className="w-28 px-2 py-1 border border-gray-300 rounded text-right text-sm"
+                    placeholder="0.00"
+                  />
+                </div>
                 <div className="border-t pt-3 flex justify-between text-base font-bold text-gray-900">
                   <span>Grand Total</span>
                   <span className="text-[#014582] text-xl">{formatAmount(grandTotal)}</span>
@@ -908,6 +1262,54 @@ export default function CreateInvoicePage() {
             </section>
           </div>
         </form>
+      )}
+
+      {customerPickerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="flex items-center justify-between px-5 py-4 border-b bg-gray-50">
+              <h3 className="font-bold text-gray-800 flex items-center gap-2">
+                <User className="w-5 h-5 text-[#014582]" /> Select Customer
+              </h3>
+              <button type="button" onClick={() => setCustomerPickerOpen(false)} className="p-2 hover:bg-gray-200 rounded-lg">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 border-b">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <input
+                  autoFocus
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  placeholder="Search customers…"
+                  className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="overflow-y-auto flex-1 p-2">
+              {customerLoading ? (
+                <div className="py-10 text-center text-sm text-gray-500">Loading…</div>
+              ) : customerResults.length === 0 ? (
+                <div className="py-10 text-center text-sm text-gray-400">No customers found</div>
+              ) : (
+                customerResults.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => selectManualCustomer(c)}
+                    className="w-full text-left px-4 py-3 rounded-lg hover:bg-sky-50 border-b border-gray-50"
+                  >
+                    <p className="font-semibold text-gray-900 text-sm">{c.name}</p>
+                    <p className="text-xs text-gray-500">
+                      {[c.phone, c.email].filter(Boolean).join(' · ') || 'No contact'}
+                    </p>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

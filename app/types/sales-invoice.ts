@@ -18,6 +18,7 @@ export interface SalesInvoice {
   invoiceNumber: string;
   orderId?: string;
   orderNumber?: string;
+  jobCardNumber?: string;
   deliveryId?: string;
   deliveryNumber?: string;
   customerId: string;

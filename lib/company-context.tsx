@@ -9,7 +9,11 @@ import React, {
   useState,
 } from 'react';
 import { API_BASE_URL } from '../app/lib/constants';
-import { extractTenantSlugFromHost, tenantAppUrl } from './tenant-host';
+import {
+  extractTenantSlugFromHost,
+  isTenantHostEnvironment,
+  tenantAppUrl,
+} from './tenant-host';
 
 export const ALL_COMPANIES_VALUE = '__all__';
 export const COMPANY_STORAGE_KEY = 'bisonstechs_active_company_id';
@@ -63,9 +67,12 @@ type CompanyContextValue = {
   isAllCompanies: boolean;
   loading: boolean;
   error: string;
-  setActiveCompanyId: (id: string) => void | Promise<void>;
+  /** Returns true when a cross-subdomain navigation was started (caller must not reload). */
+  setActiveCompanyId: (id: string) => void | Promise<boolean>;
   refresh: () => Promise<void>;
-  createCompany: (payload: Record<string, unknown>) => Promise<CompanySummary>;
+  createCompany: (
+    payload: Record<string, unknown>
+  ) => Promise<{ company: CompanySummary; navigated: boolean }>;
 };
 
 const CompanyContext = createContext<CompanyContextValue | null>(null);
@@ -281,10 +288,13 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
   }, [hydrated, refresh]);
 
   const setActiveCompanyId = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
       setActiveId(id);
       setStoredCompanyId(id);
       writeCompaniesCache(companies, id);
+
+      let navigateToSlug: string | null = null;
+
       // Persist preferred company so POS / other clients follow the same active company
       if (id && id !== ALL_COMPANIES_VALUE) {
         const token =
@@ -307,21 +317,21 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // Production: navigate to that company's subdomain when slug differs
-        if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
+        // Tenant hosts: move to that company's subdomain when slug differs.
+        // Callers must not reload() after this — reload cancels the navigation
+        // and applySelection snaps active company back to the old host slug.
+        if (typeof window !== 'undefined' && isTenantHostEnvironment()) {
           const target = companies.find((c) => c.id === id);
-          const slug = target?.slug;
+          const slug = target?.slug ? String(target.slug).toLowerCase() : '';
           if (slug) {
             const current = extractTenantSlugFromHost(window.location.host);
             if (current !== slug) {
-              window.location.assign(
-                tenantAppUrl(slug, window.location.pathname + window.location.search)
-              );
-              return;
+              navigateToSlug = slug;
             }
           }
         }
       }
+
       // Clear warehouse + legacy FY globals — both are company-scoped
       try {
         localStorage.removeItem('selected_location_id');
@@ -334,6 +344,18 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
       } catch {
         /* ignore */
       }
+
+      if (navigateToSlug && typeof window !== 'undefined') {
+        window.location.assign(
+          tenantAppUrl(
+            navigateToSlug,
+            window.location.pathname + window.location.search
+          )
+        );
+        return true;
+      }
+
+      return false;
     },
     [companies]
   );
@@ -349,8 +371,8 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
       if (!json.success) throw new Error(json.message || 'Failed to create company');
       const created = json.data as CompanySummary;
       await refresh();
-      await setActiveCompanyId(created.id);
-      return created;
+      const navigated = await setActiveCompanyId(created.id);
+      return { company: created, navigated };
     },
     [refresh, setActiveCompanyId]
   );

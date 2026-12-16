@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { DocumentNumberLink } from '@/lib/document-links';
 import {
   ArrowLeft,
   Building2,
@@ -453,7 +454,14 @@ export default function SupplierDetailPage() {
                         <td className="p-3 whitespace-nowrap text-gray-600">
                           {row.date ? new Date(row.date).toLocaleDateString() : '-'}
                         </td>
-                        <td className="p-3 font-mono font-bold text-[#014582]">{row.documentNumber || '-'}</td>
+                        <td className="p-3">
+                          <DocumentNumberLink
+                            side="supplier"
+                            documentType={row.documentType}
+                            documentNumber={row.documentNumber}
+                            className="font-mono font-bold text-[#014582]"
+                          />
+                        </td>
                         <td className="p-3 font-semibold text-gray-800">{row.documentType}</td>
                         <td className="p-3">
                           <span className={'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ' +
@@ -516,7 +524,14 @@ export default function SupplierDetailPage() {
                   {invoices.map((inv: any, idx: number) => (
                     <tr key={inv.documentId || idx} className="hover:bg-gray-50">
                       <td className="p-3 text-gray-600">{inv.date ? new Date(inv.date).toLocaleDateString() : '-'}</td>
-                      <td className="p-3 font-mono font-bold text-[#014582]">{inv.documentNumber}</td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="supplier"
+                          documentType="Purchase Invoice"
+                          documentNumber={inv.documentNumber}
+                          className="font-mono font-bold text-[#014582]"
+                        />
+                      </td>
                       <td className="p-3 capitalize">{inv.direction}</td>
                       <td className="p-3 text-right font-bold text-gray-900">Rs. {inv.localAmount?.toLocaleString()}</td>
                     </tr>
@@ -550,7 +565,14 @@ export default function SupplierDetailPage() {
                   {payments.map((p: any, idx: number) => (
                     <tr key={p.documentId || idx} className="hover:bg-gray-50">
                       <td className="p-3 text-gray-600">{p.date ? new Date(p.date).toLocaleDateString() : '-'}</td>
-                      <td className="p-3 font-mono font-bold text-emerald-700">{p.documentNumber}</td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="supplier"
+                          documentType="Payment"
+                          documentNumber={p.documentNumber}
+                          className="font-mono font-bold text-emerald-700"
+                        />
+                      </td>
                       <td className="p-3">{p.documentType}</td>
                       <td className="p-3 text-right font-bold text-emerald-600">Rs. {p.localAmount?.toLocaleString()}</td>
                     </tr>
@@ -583,7 +605,14 @@ export default function SupplierDetailPage() {
                   {returns.map((ret: any, idx: number) => (
                     <tr key={ret.documentId || idx} className="hover:bg-gray-50">
                       <td className="p-3 text-gray-600">{ret.date ? new Date(ret.date).toLocaleDateString() : '-'}</td>
-                      <td className="p-3 font-mono font-bold text-amber-700">{ret.documentNumber}</td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="supplier"
+                          documentType="Purchase Return"
+                          documentNumber={ret.documentNumber}
+                          className="font-mono font-bold text-amber-700"
+                        />
+                      </td>
                       <td className="p-3 text-right font-bold text-amber-600">Rs. {ret.localAmount?.toLocaleString()}</td>
                     </tr>
                   ))}
@@ -616,7 +645,14 @@ export default function SupplierDetailPage() {
                   {creditNotes.map((cn: any, idx: number) => (
                     <tr key={cn.documentId || idx} className="hover:bg-gray-50">
                       <td className="p-3 text-gray-600">{cn.date ? new Date(cn.date).toLocaleDateString() : '-'}</td>
-                      <td className="p-3 font-mono font-bold text-sky-700">{cn.documentNumber}</td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="supplier"
+                          documentType="Credit Note"
+                          documentNumber={cn.documentNumber}
+                          className="font-mono font-bold text-sky-700"
+                        />
+                      </td>
                       <td className="p-3 text-right font-bold text-sky-600">Rs. {cn.localAmount?.toLocaleString()}</td>
                       <td className="p-3 text-right font-bold text-amber-600">Rs. {Number(cn.remainingAmount || 0).toLocaleString()}</td>
                     </tr>

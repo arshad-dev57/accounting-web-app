@@ -1,4 +1,5 @@
 import type { Customer } from '../app/api/account-recievables/route';
+import type { CashFlowData, CashFlowItem } from '../app/api/cash-flow/route';
 import type { PLData, ReportItem } from '../app/api/profit-loss/route';
 import {
   generateFinancialStatementPdf,
@@ -83,6 +84,42 @@ export function generateProfitLossPdf(data: PLData, layout: FinancialLayoutStyle
     ],
     rows,
     notices: prior ? undefined : ['Prior-year figures are unavailable for this period.'],
+  }, layout, options);
+}
+
+function activityRows(items: CashFlowItem[]): FinancialStatementRow[] {
+  return items.map((item) => ({ label: item.name, kind: 'item', values: [item.amount] }));
+}
+
+export function generateCashFlowPdf(data: CashFlowData, layout: FinancialLayoutStyle, options: FinancialStatementOptions) {
+  const period = data.periodText || 'Current Period';
+  const section = (label: string): FinancialStatementRow => ({ label, kind: 'section' });
+  const net = (label: string, amount: number, kind: 'subtotal' | 'major'): FinancialStatementRow => ({
+    label, kind, values: [amount],
+  });
+  return generateFinancialStatementPdf({
+    title: 'Cash Flow',
+    ledger: 'Cash',
+    period: `Period: ${period}`,
+    columns: [
+      { label: '', width: 0.72 },
+      { label: period, width: 0.28 },
+    ],
+    rows: [
+      section('OPERATING ACTIVITIES'),
+      ...activityRows(data.operatingItems),
+      net('Net Cash from Operating Activities', data.cashFlowFromOperations, 'subtotal'),
+      section('INVESTING ACTIVITIES'),
+      ...activityRows(data.investingItems),
+      net('Net Cash from Investing Activities', data.cashFlowFromInvesting, 'subtotal'),
+      section('FINANCING ACTIVITIES'),
+      ...activityRows(data.financingItems),
+      net('Net Cash from Financing Activities', data.cashFlowFromFinancing, 'subtotal'),
+      net('Net Increase / (Decrease) in Cash', data.netCashFlow, 'major'),
+      { label: 'Opening Cash Balance', kind: 'item', values: [data.openingCashBalance] },
+      net('Closing Cash Balance', data.closingCashBalance, 'major'),
+      { label: 'Net Cash Flow Change', kind: 'item', values: [`${Number(data.netCashFlowPercentage || 0).toFixed(1)}%`] },
+    ],
   }, layout, options);
 }
 

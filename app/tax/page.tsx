@@ -32,7 +32,7 @@ export default function TaxOverviewPage() {
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Tax Compliance</h1>
         <p className="text-sm text-gray-500 mt-1">
-          One source of truth for VAT, GST, sales tax and exemptions across accounting, POS, sales, inventory and purchases.
+          Country profile, rates and liability reporting for sales and purchase invoices.
         </p>
       </div>
 
@@ -42,7 +42,7 @@ export default function TaxOverviewPage() {
 
       {profile && data?.enabled === false && (
         <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">
-          Taxation is turned off. Rates stay saved, but POS, invoices, bills and products will not add tax until you switch it on.
+          Taxation is turned off. Rates stay saved, but sales and purchase invoices will not add tax until you switch it on.
         </div>
       )}
 
@@ -97,7 +97,7 @@ export default function TaxOverviewPage() {
           </thead>
           <tbody>
             {(data?.recent || []).length === 0 && (
-              <tr><td colSpan={4} className="px-5 py-8 text-center text-gray-400">No tax has been posted yet. Complete a POS sale or invoice after setup.</td></tr>
+              <tr><td colSpan={4} className="px-5 py-8 text-center text-gray-400">No tax has been posted yet. Post a sales or purchase invoice after setup.</td></tr>
             )}
             {(data?.recent || []).map((tx: any) => (
               <tr key={tx.id} className="border-t border-gray-50">

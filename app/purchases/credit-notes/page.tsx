@@ -73,11 +73,12 @@ function getStatusColor(status: string) {
 
 function PurchaseCreditNotesPage() {
   const searchParams = useSearchParams();
+  const routedSearch = searchParams.get('search') || '';
   const [notes, setNotes] = useState<PurchaseCreditNoteModel[]>([]);
   const [stats, setStats] = useState<PurchaseCreditNoteStats>({ total: 0, amount: 0, applied: 0, remaining: 0 });
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [status, setStatus] = useState('all');
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [formState, setFormState] = useState<CreateFormState>(emptyForm);

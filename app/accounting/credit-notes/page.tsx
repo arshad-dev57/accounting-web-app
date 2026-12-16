@@ -2,9 +2,10 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useCurrency } from '../../../lib/currency-context';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Users, Receipt,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -45,12 +46,13 @@ interface FilterState {
 
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 
-export default function CreditNotesPage() {
+function CreditNotesPageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const [creditNotes, setCreditNotes] = useState<CreditNote[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 10,
@@ -1095,5 +1097,13 @@ function CreditNoteDetailModal({
         </div>
       </div>
     </div>
+  );
+}
+
+export default function CreditNotesPage() {
+  return (
+    <Suspense fallback={null}>
+      <CreditNotesPageInner />
+    </Suspense>
   );
 }

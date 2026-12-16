@@ -291,7 +291,7 @@ export default function BalanceSheetPage() {
           >
             <Printer className="w-4 h-4 text-[#014582]" />
           </button>
-          <Link href="/settings/balance-sheet-layout"
+          <Link href="/settings/reports-layout?tab=financial"
             className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all"
             title="Balance Sheet layout settings" aria-label="Balance Sheet layout settings">
             <Settings className="w-4 h-4 text-gray-500" />

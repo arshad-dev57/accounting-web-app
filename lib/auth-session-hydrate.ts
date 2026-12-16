@@ -35,6 +35,15 @@ export async function hydrateAuthFromSession(): Promise<boolean> {
           localStorage.setItem('user', JSON.stringify(data.user));
           const { saveUserToLocal } = await import('./permission-service');
           saveUserToLocal(data.user);
+          const userId = String(
+            (data.user as { id?: string; _id?: string }).id ||
+              (data.user as { id?: string; _id?: string })._id ||
+              ''
+          );
+          if (userId) {
+            const { prefetchEffectivePermissions } = await import('./usePermissions');
+            await prefetchEffectivePermissions(userId);
+          }
         } catch {
           try {
             localStorage.setItem('user', JSON.stringify(data.user));

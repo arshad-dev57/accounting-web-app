@@ -3,6 +3,7 @@
 import { apiClient } from '../app/lib/api-client';
 import { LOGGED_IN_COOKIE, LOGOUT_FLAG_COOKIE } from './auth-cookies';
 import { clearMarketingLoggedInFlag } from './marketing-session';
+import { clearEffectivePermissionsCache } from './effective-rbac-cache';
 import {
   extractTenantSlugFromHost,
   tenantRootDomain,
@@ -37,6 +38,7 @@ export const LOGOUT_STORAGE_KEYS = [
   'subscription_days_remaining',
   'subscription_end_date',
   'trial_end_date',
+  'user_effective_rbac',
 ] as const;
 
 function expireCookie(name: string) {
@@ -76,9 +78,53 @@ function loginRedirectUrl(redirectTo: string) {
   return path;
 }
 
-/** Wipe all browser-stored app/auth data (local + session). */
+/** Best-effort wipe of Cache Storage + IndexedDB (offline queues, etc.). */
+async function clearBrowserCaches() {
+  if (typeof window === 'undefined') return;
+
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    if (!('indexedDB' in window) || typeof indexedDB.databases !== 'function') {
+      return;
+    }
+    const dbs = await indexedDB.databases();
+    await Promise.all(
+      (dbs || []).map(
+        (db) =>
+          new Promise<void>((resolve) => {
+            if (!db?.name) {
+              resolve();
+              return;
+            }
+            const req = indexedDB.deleteDatabase(db.name);
+            req.onsuccess = () => resolve();
+            req.onerror = () => resolve();
+            req.onblocked = () => resolve();
+          })
+      )
+    );
+  } catch {
+    /* ignore — some browsers restrict indexedDB.databases() */
+  }
+}
+
+/** Wipe all browser-stored app/auth data (local + session + RBAC memory). */
 export function clearLocalAuthData() {
   if (typeof window === 'undefined') return;
+
+  try {
+    clearEffectivePermissionsCache();
+  } catch {
+    /* ignore */
+  }
 
   try {
     for (const key of LOGOUT_STORAGE_KEYS) {
@@ -110,6 +156,9 @@ export function clearLocalAuthData() {
   } catch {
     /* ignore */
   }
+
+  // Fire-and-forget; do not block redirect
+  void clearBrowserCaches();
 }
 
 /**
@@ -140,6 +189,13 @@ export async function performLogout(redirectTo = '/login') {
     window.clearTimeout(timer);
   } catch {
     /* still redirect even if API fails */
+  }
+
+  // Await cache wipe before leaving so next login cannot see stale offline data
+  try {
+    await clearBrowserCaches();
+  } catch {
+    /* ignore */
   }
 
   clearLocalAuthData();

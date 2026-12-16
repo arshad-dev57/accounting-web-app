@@ -377,6 +377,17 @@ function LoginForm() {
     const { saveUserToLocal } = await import('../../lib/permission-service');
     saveUserToLocal(data.user);
 
+    // Fresh RBAC map on every login (do not reuse a previous session's local cache).
+    try {
+      const userId = String(data.user?.id || data.user?._id || '');
+      if (userId) {
+        const { prefetchEffectivePermissions } = await import('../../lib/usePermissions');
+        await prefetchEffectivePermissions(userId);
+      }
+    } catch {
+      /* dashboard will fetch on mount */
+    }
+
     const { persistPdfReportSettingsFromLogin } = await import('../../lib/pdf-report-settings');
     persistPdfReportSettingsFromLogin(
       data.pdfReportSettings || data.user?.pdfReportSettings

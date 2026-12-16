@@ -2,9 +2,9 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, CreditCard, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -19,19 +19,20 @@ import { salesPaymentService, SalesPayment, InvoiceForPayment, PaymentStats, Cus
 import { SalesNumberInput } from '@/components/sales/sales-number-input';
 
 // ─── MAIN PAGE ──────────────────────────────────────────────────
-export function SalesPaymentsPage({
+function SalesPaymentsPageInner({
   basePath = '/sales/sales-payment',
 }: {
   /** List/create path prefix so embeds (Accounting/Trading) stay in-module. */
   basePath?: string;
 } = {}) {
   const router = useRouter();
+  const routedSearch = useSearchParams().get('search') || '';
   const [payments, setPayments] = useState<SalesPayment[]>([]);
   const [filteredPayments, setFilteredPayments] = useState<SalesPayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
@@ -1542,6 +1543,14 @@ function ConfirmationModal({
         </div>
       </div>
     </div>
+  );
+}
+
+export function SalesPaymentsPage(props: { basePath?: string } = {}) {
+  return (
+    <Suspense fallback={null}>
+      <SalesPaymentsPageInner {...props} />
+    </Suspense>
   );
 }
 

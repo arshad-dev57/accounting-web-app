@@ -8,12 +8,13 @@ import {
   RefreshCw,
   Trash2,
   RotateCcw,
-  Plus,
   CheckSquare,
   Square,
   AlertTriangle,
   Loader2,
   HardDrive,
+  Upload,
+  Cloud,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import AccessDenied from '@/components/AccessDenied';
@@ -21,6 +22,7 @@ import { usePermissions } from '@/lib/usePermissions';
 import {
   backupApi,
   type BackupCompanyOption,
+  type BackupDestination,
   type BackupJob,
 } from '@/lib/backup-api';
 
@@ -45,6 +47,10 @@ const STATUS_STYLE: Record<string, string> = {
   RESTORING: 'bg-amber-50 text-amber-800',
 };
 
+function destinationOf(job: BackupJob): BackupDestination {
+  return job.destination === 'local' ? 'local' : 'cloud';
+}
+
 export function BackupRestoreSettingsPage() {
   const { isAdmin, can, ready } = usePermissions();
   const canManage = isAdmin || can('settings.company.edit') || can('settings.users.view');
@@ -58,7 +64,10 @@ export function BackupRestoreSettingsPage() {
     lastBackupAt: string | null;
   } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<BackupDestination | null>(null);
+  const [createProgress, setCreateProgress] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [restoreJob, setRestoreJob] = useState<BackupJob | null>(null);
 
@@ -82,7 +91,6 @@ export function BackupRestoreSettingsPage() {
   useEffect(() => {
     if (!ready) return;
     if (!canManage) return;
-    // Load once — no 10s polling of backups + companies
     void load();
   }, [ready, canManage, load]);
 
@@ -103,21 +111,40 @@ export function BackupRestoreSettingsPage() {
   const selectAll = () => setSelected(new Set(companies.map((c) => c.id)));
   const deselectAll = () => setSelected(new Set());
 
-  const onCreate = async () => {
+  const onCreate = async (destination: BackupDestination) => {
     if (!selected.size) {
       toast.error('Select at least one company');
       return;
     }
-    setCreating(true);
+    setCreating(destination);
+    setCreateProgress(destination === 'local' ? 'Creating local backup…' : 'Saving cloud backup…');
     try {
-      const res = await backupApi.create([...selected]);
-      toast.success('Backup queued — you can download it when status is Completed');
+      const res = await backupApi.create([...selected], { destination });
       if (res.job) setJobs((prev) => [res.job, ...prev.filter((j) => j.id !== res.job.id)]);
+
+      const readyJob = await backupApi.waitUntilReady(res.job.id, {
+        onProgress: (job) => {
+          setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)]);
+          setCreateProgress(
+            `${job.progressPercent ?? 0}% — ${job.progressMessage || (destination === 'local' ? 'Preparing download' : 'Uploading to cloud storage')}`
+          );
+        },
+      });
+
+      if (destination === 'local') {
+        setCreateProgress('Downloading backup to your computer…');
+        await backupApi.downloadToComputer(readyJob.id, readyJob.fileName || undefined);
+        toast.success('Local backup downloaded to your computer');
+      } else {
+        toast.success('Cloud backup saved on platform backup storage');
+      }
       await load();
     } catch (err: any) {
       toast.error(err.message || 'Failed to create backup');
+      await load();
     } finally {
-      setCreating(false);
+      setCreating(null);
+      setCreateProgress(null);
     }
   };
 
@@ -162,6 +189,30 @@ export function BackupRestoreSettingsPage() {
     }
   };
 
+  const onUploadFromComputer = async () => {
+    if (!selectedFile) {
+      toast.error('Select a backup ZIP from your computer');
+      return;
+    }
+    setUploading(true);
+    try {
+      const res = await backupApi.uploadFromComputer(selectedFile);
+      toast.success('Local backup file uploaded. Confirm restore to apply it to the live database.');
+      setSelectedFile(null);
+      if (res.unauthorizedCompanyIds?.length) {
+        toast.error(
+          `Some companies in this file are not authorized and will be skipped (${res.unauthorizedCompanyIds.length})`
+        );
+      }
+      await load();
+      if (res.job) setRestoreJob(res.job);
+    } catch (err: any) {
+      toast.error(err.message || 'Upload failed');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   if (ready && !canManage) {
     return <AccessDenied />;
   }
@@ -175,7 +226,7 @@ export function BackupRestoreSettingsPage() {
             Backup & Restore
           </h1>
           <p className="mt-1 text-sm text-gray-500">
-            Create company-wise ZIP backups and download them to your computer or external drive.
+            Choose a local backup (download to your computer) or a cloud backup (saved on platform storage).
           </p>
         </div>
         <button
@@ -205,10 +256,9 @@ export function BackupRestoreSettingsPage() {
       </div>
 
       <div className="rounded-xl border border-gray-100 bg-white p-5">
-        <h2 className="text-sm font-bold text-gray-900">Create New Backup</h2>
+        <h2 className="text-sm font-bold text-gray-900">Create Backup</h2>
         <p className="mt-1 text-xs text-gray-500">
-          Select companies you are authorized to manage. Multi-company selections are packed into
-          one ZIP.
+          Select companies, then choose local download or cloud storage on the platform backup bucket.
         </p>
 
         {loading && !companies.length ? (
@@ -258,16 +308,86 @@ export function BackupRestoreSettingsPage() {
                 Selected: <span className="font-medium">{selectedNames.join(', ')}</span>
               </p>
             )}
-            <button
-              type="button"
-              disabled={creating || !selected.size}
-              onClick={() => void onCreate()}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#014582] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#01366a] disabled:opacity-50"
-            >
-              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-              Create Backup
-            </button>
+
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <HardDrive className="h-4 w-4 text-[#014582]" />
+                  Local Backup
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Creates a ZIP and downloads it to your computer, USB, or external drive for offline safekeeping.
+                </p>
+                <button
+                  type="button"
+                  disabled={!!creating || !selected.size}
+                  onClick={() => void onCreate('local')}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#014582] bg-white px-4 py-2.5 text-sm font-semibold text-[#014582] hover:bg-blue-50 disabled:opacity-50"
+                >
+                  {creating === 'local' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                  {creating === 'local' ? 'Preparing download…' : 'Create & Download Local Backup'}
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <Cloud className="h-4 w-4 text-[#014582]" />
+                  Cloud Backup
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Saves the ZIP on platform backup storage (object bucket). Restore anytime from history without uploading a file.
+                </p>
+                <button
+                  type="button"
+                  disabled={!!creating || !selected.size}
+                  onClick={() => void onCreate('cloud')}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#014582] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#01366a] disabled:opacity-50"
+                >
+                  {creating === 'cloud' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
+                  {creating === 'cloud' ? 'Saving to cloud…' : 'Save Cloud Backup'}
+                </button>
+              </div>
+            </div>
+
+            {createProgress && (
+              <p className="mt-3 flex items-center gap-2 text-xs text-gray-600">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#014582]" />
+                {createProgress}
+              </p>
+            )}
           </>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-gray-100 bg-white p-5">
+        <h2 className="text-sm font-bold text-gray-900">Restore from Local File</h2>
+        <p className="mt-1 text-xs text-gray-500">
+          Upload a previously downloaded local backup ZIP, then confirm restore into the live database.
+          A pre-restore snapshot is created first.
+        </p>
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <input
+            type="file"
+            accept=".zip,application/zip,application/x-zip-compressed"
+            onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+            className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#014582]/10 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-[#014582] hover:file:bg-[#014582]/15"
+          />
+          <button
+            type="button"
+            disabled={uploading || !selectedFile}
+            onClick={() => void onUploadFromComputer()}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[#014582] px-4 py-2.5 text-sm font-semibold text-[#014582] hover:bg-blue-50 disabled:opacity-50"
+          >
+            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+            Upload & Restore
+          </button>
+        </div>
+        {selectedFile && (
+          <p className="mt-2 text-xs text-gray-600">
+            Selected: <span className="font-medium">{selectedFile.name}</span>
+            {' · '}
+            {fmtBytes(selectedFile.size)}
+          </p>
         )}
       </div>
 
@@ -280,7 +400,7 @@ export function BackupRestoreSettingsPage() {
             <thead className="bg-gray-50 text-xs uppercase text-gray-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Backup Name</th>
-                <th className="px-4 py-3 font-medium">Type</th>
+                <th className="px-4 py-3 font-medium">Destination</th>
                 <th className="px-4 py-3 font-medium">Selected Companies</th>
                 <th className="px-4 py-3 font-medium">Created Date</th>
                 <th className="px-4 py-3 font-medium">File Size</th>
@@ -296,65 +416,88 @@ export function BackupRestoreSettingsPage() {
                   </td>
                 </tr>
               ) : (
-                jobs.map((job) => (
-                  <tr key={job.id} className="border-t border-gray-100">
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-gray-800">{job.name}</div>
-                      {job.status !== 'COMPLETED' && job.progressMessage && (
-                        <div className="text-xs text-gray-500">
-                          {job.progressPercent ?? 0}% — {job.progressMessage}
+                jobs.map((job) => {
+                  const destination = destinationOf(job);
+                  return (
+                    <tr key={job.id} className="border-t border-gray-100">
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-gray-800">{job.name}</div>
+                        {job.status !== 'COMPLETED' && job.progressMessage && (
+                          <div className="text-xs text-gray-500">
+                            {job.progressPercent ?? 0}% — {job.progressMessage}
+                          </div>
+                        )}
+                        {job.errorMessage && (
+                          <div className="text-xs text-red-600">{job.errorMessage}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                            destination === 'local'
+                              ? 'bg-slate-100 text-slate-700'
+                              : 'bg-sky-50 text-sky-700'
+                          }`}
+                        >
+                          {destination === 'local' ? (
+                            <HardDrive className="h-3 w-3" />
+                          ) : (
+                            <Cloud className="h-3 w-3" />
+                          )}
+                          {destination === 'local' ? 'Local' : 'Cloud'}
+                        </span>
+                        {destination === 'cloud' && job.storageProvider && (
+                          <div className="mt-1 text-[10px] uppercase tracking-wide text-gray-400">
+                            {job.storageProvider}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">
+                        {(job.companies || []).map((c) => c.companyName).join(', ') || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">{fmtDate(job.createdAt)}</td>
+                      <td className="px-4 py-3 text-gray-600">{fmtBytes(job.fileSizeBytes)}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[job.status] || STATUS_STYLE.QUEUED}`}
+                        >
+                          {job.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            title="Download to Computer"
+                            disabled={job.status !== 'COMPLETED' || busyId === `dl-${job.id}`}
+                            onClick={() => void onDownload(job)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#014582] hover:underline disabled:opacity-40"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download
+                          </button>
+                          <button
+                            type="button"
+                            title="Restore"
+                            disabled={job.status !== 'COMPLETED'}
+                            onClick={() => setRestoreJob(job)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:underline disabled:opacity-40"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Restore
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete"
+                            disabled={['QUEUED', 'PROCESSING', 'RESTORING'].includes(job.status)}
+                            onClick={() => void onDelete(job)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:underline disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Delete
+                          </button>
                         </div>
-                      )}
-                      {job.errorMessage && (
-                        <div className="text-xs text-red-600">{job.errorMessage}</div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">Company</td>
-                    <td className="px-4 py-3 text-gray-600">
-                      {(job.companies || []).map((c) => c.companyName).join(', ') || '—'}
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">{fmtDate(job.createdAt)}</td>
-                    <td className="px-4 py-3 text-gray-600">{fmtBytes(job.fileSizeBytes)}</td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[job.status] || STATUS_STYLE.QUEUED}`}
-                      >
-                        {job.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          title="Download to Computer"
-                          disabled={job.status !== 'COMPLETED' || busyId === `dl-${job.id}`}
-                          onClick={() => void onDownload(job)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#014582] hover:underline disabled:opacity-40"
-                        >
-                          <Download className="w-3.5 h-3.5" /> Download
-                        </button>
-                        <button
-                          type="button"
-                          title="Restore"
-                          disabled={job.status !== 'COMPLETED'}
-                          onClick={() => setRestoreJob(job)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:underline disabled:opacity-40"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" /> Restore
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete"
-                          disabled={['QUEUED', 'PROCESSING', 'RESTORING'].includes(job.status)}
-                          onClick={() => void onDelete(job)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:underline disabled:opacity-40"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

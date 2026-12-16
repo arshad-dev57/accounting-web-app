@@ -2,8 +2,9 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Undo2, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -69,13 +70,14 @@ interface CreateFormState {
 
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 
-export default function PurchaseReturnsPage() {
+function PurchaseReturnsPageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const [returns, setReturns] = useState<PurchaseReturnModel[]>([]);
   const [filteredReturns, setFilteredReturns] = useState<PurchaseReturnModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
@@ -1763,4 +1765,12 @@ function ConfirmationModal({
     </div>
   );
 }
-export { PurchaseReturnsPage };
+export function PurchaseReturnsPage() {
+  return (
+    <Suspense fallback={null}>
+      <PurchaseReturnsPageInner />
+    </Suspense>
+  );
+}
+
+export default PurchaseReturnsPage;

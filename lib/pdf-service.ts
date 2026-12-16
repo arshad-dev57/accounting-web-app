@@ -122,6 +122,19 @@ export class PDFService {
     });
   }
 
+  static async printManufacturingPdf(spec: import('./pdf-manufacturing-document').MfgPrintSpec) {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) throw new Error('Pop-up blocked. Allow pop-ups to print.');
+    try {
+      const { generateManufacturingPdf } = await import('./pdf-manufacturing-document');
+      const pdf = await generateManufacturingPdf(spec, this.getCompanyInfo());
+      await this.printPdfBlob(pdf.output('blob'), printWindow);
+    } catch (error) {
+      printWindow.close();
+      throw error;
+    }
+  }
+
   static async printPdfFrom(loadBlob: () => Promise<Blob>) {
     const printWindow = window.open('', '_blank');
     if (!printWindow) throw new Error('Pop-up blocked. Allow pop-ups to print.');

@@ -71,8 +71,24 @@ export async function loadPdfBranding(): Promise<PdfBranding> {
     ...suggested,
     ...synced,
     companyName:
-      synced.companyName ||
+      // Active company (header / company switcher) wins over stale PDF / org profile names
+      (typeof window !== 'undefined'
+        ? localStorage.getItem('company_name') ||
+          (() => {
+            try {
+              const raw = localStorage.getItem('bisonstechs_companies_cache');
+              if (!raw) return '';
+              const parsed = JSON.parse(raw);
+              const id = parsed?.activeCompanyId;
+              const hit = (parsed?.companies || []).find((c: { id?: string }) => c.id === id);
+              return hit?.name || '';
+            } catch {
+              return '';
+            }
+          })()
+        : '') ||
       suggested.companyName ||
+      synced.companyName ||
       DEFAULT_PDF_REPORT_SETTINGS.companyName,
     companyAddress:
       synced.companyAddress ||

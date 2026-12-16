@@ -39,7 +39,12 @@ function displayValue(row: MfgRow, column: string, descriptor: MfgDescriptor, op
       return Number.isFinite(num) ? num.toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(raw);
     }
     if (field.t === 'date') return String(raw).slice(0, 10);
-    if (field.t === 'datetime') return String(raw).slice(0, 16).replace('T', ' ');
+    if (field.t === 'datetime') {
+      const d = new Date(String(raw));
+      if (Number.isNaN(d.getTime())) return String(raw).slice(0, 16).replace('T', ' ');
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
     if (field.t === 'multiSelect' || field.t === 'multiEmployee') return Array.isArray(raw) ? `${raw.length} selected` : String(raw);
     if (field.t === 'table') return `${Array.isArray(raw) ? raw.length : 0} rows`;
     if (field.t === 'keyValue') return Object.keys((raw as object) || {}).length ? String(Object.keys((raw as object) || {}).length) : '—';

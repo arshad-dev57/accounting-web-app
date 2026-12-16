@@ -31,6 +31,8 @@ export type SalesTaxInvoiceLine = {
   hsCode?: string;
   qty: number;
   price: number;
+  /** Line discount percent (0–100) */
+  discountPct: number;
   value: number;
   ratePct: number;
   taxAmount: number;
@@ -49,7 +51,17 @@ export type SalesTaxInvoiceInput = {
   supplier: SalesTaxInvoiceParty;
   billTo: SalesTaxInvoiceParty;
   items: SalesTaxInvoiceLine[];
+  /** Document-level totals (for print summary) */
+  subtotal?: number;
+  discountTotal?: number;
+  taxTotal?: number;
+  shippingCharges?: number;
+  otherCharges?: number;
+  roundOff?: number;
+  grandTotal?: number;
   comments?: string;
+  /** Shown under the document number, e.g. Job Card No. */
+  headerLines?: Array<[string, string]>;
   fbrInvoiceNumber?: string;
   fbrEnabled?: boolean;
   logo?: string;
@@ -60,6 +72,8 @@ export type SalesTaxInvoiceInput = {
     leftPartyLabel?: string;
     buyerLabel: string;
     references: string[][];
+    /** Shown under the document number, e.g. PO No / GRN No. */
+    headerLines?: Array<[string, string]>;
     table: Pick<UserOptions, 'head' | 'body' | 'columnStyles'>;
     summary: string[][];
     showLogo: boolean;
@@ -250,7 +264,14 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
   doc.text(`Date: ${formatDateShort(input.invoiceDate)}`, margin, y);
   y += 5;
   doc.text(`${numberLabel}: ${input.invoiceNumber}`, margin, y);
-  y += 8;
+  y += 5;
+  for (const [label, value] of [...(input.headerLines || []), ...(purchase?.headerLines || [])]) {
+    if (!label || !value) continue;
+    const lines = doc.splitTextToSize(`${label}: ${value}`, contentW);
+    doc.text(lines, margin, y);
+    y += lines.length * 5;
+  }
+  y += 3;
 
   // ── SUPPLIER | BILL TO ──
   const half = contentW / 2;
@@ -290,6 +311,7 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
     item.hsCode || '—',
     String(item.qty ?? 0),
     money(item.price),
+    `${Number(item.discountPct || 0)}%`,
     money(item.value),
     `${Number(item.ratePct || 0)}%`,
     money(item.taxAmount),
@@ -299,21 +321,30 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
 
   const totals = input.items.reduce(
     (acc, item) => {
+      const qty = Number(item.qty) || 0;
+      const price = Number(item.price) || 0;
+      const discPct = Number(item.discountPct) || 0;
+      acc.gross += qty * price;
+      acc.discount += (qty * price * discPct) / 100;
       acc.value += Number(item.value) || 0;
       acc.tax += Number(item.taxAmount) || 0;
       acc.further += Number(item.furtherTax) || 0;
       acc.invoice += Number(item.invoiceAmount) || 0;
       return acc;
     },
-    { value: 0, tax: 0, further: 0, invoice: 0 }
+    { gross: 0, discount: 0, value: 0, tax: 0, further: 0, invoice: 0 }
   );
+  const discountTotal = Number(input.discountTotal);
+  const shownDiscount = Number.isFinite(discountTotal) && discountTotal > 0
+    ? discountTotal
+    : totals.discount;
 
   autoTable(doc, {
     startY: y,
-    head: [['#', 'Description', 'HS Code', 'Qty', 'Price', 'Value', 'Rate %', 'Tax Amount', 'Further Tax', 'Invoice Amount']],
+    head: [['#', 'Description', 'HS Code', 'Qty', 'Price', 'Disc %', 'Value', 'Rate %', 'Tax Amount', 'Further Tax', 'Invoice Amount']],
     body: rows,
     foot: purchase ? [] : [[
-      { content: 'Total', colSpan: 5, styles: { halign: 'right', fontStyle: 'bold' } },
+      { content: 'Total', colSpan: 6, styles: { halign: 'right', fontStyle: 'bold' } },
       { content: money(totals.value), styles: { fontStyle: 'bold', halign: 'right' } },
       '',
       { content: money(totals.tax), styles: { fontStyle: 'bold', halign: 'right' } },
@@ -322,8 +353,8 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
     ]],
     theme: 'grid',
     styles: {
-      fontSize: 7,
-      cellPadding: 1.6,
+      fontSize: 6.5,
+      cellPadding: 1.4,
       lineColor: [0, 0, 0],
       lineWidth: 0.25,
       textColor: [0, 0, 0],
@@ -340,16 +371,17 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
       textColor: [0, 0, 0],
     },
     columnStyles: {
-      0: { cellWidth: 8, halign: 'center' },
-      1: { cellWidth: 38, halign: 'left' },
-      2: { cellWidth: 18, halign: 'center' },
-      3: { cellWidth: 12, halign: 'center' },
-      4: { cellWidth: 18, halign: 'right' },
-      5: { cellWidth: 20, halign: 'right' },
-      6: { cellWidth: 14, halign: 'center' },
-      7: { cellWidth: 20, halign: 'right' },
-      8: { cellWidth: 20, halign: 'right' },
-      9: { cellWidth: 22, halign: 'right' },
+      0: { cellWidth: 7, halign: 'center' },
+      1: { cellWidth: 32, halign: 'left' },
+      2: { cellWidth: 16, halign: 'center' },
+      3: { cellWidth: 11, halign: 'center' },
+      4: { cellWidth: 16, halign: 'right' },
+      5: { cellWidth: 12, halign: 'center' },
+      6: { cellWidth: 18, halign: 'right' },
+      7: { cellWidth: 12, halign: 'center' },
+      8: { cellWidth: 18, halign: 'right' },
+      9: { cellWidth: 18, halign: 'right' },
+      10: { cellWidth: 20, halign: 'right' },
     },
     margin: tableMargin,
     ...purchase?.table,
@@ -357,6 +389,44 @@ export async function generateSalesTaxInvoicePdf(input: SalesTaxInvoiceInput): P
 
   y = (doc.lastAutoTable?.finalY || y) + 6;
   if (purchase?.summary.length) drawPurchaseDetails(purchase.summary, half, true);
+
+  // Document summary (discount / charges) when present
+  if (!purchase) {
+    const summaryRows: string[][] = [];
+    const subtotal = Number(input.subtotal);
+    if (Number.isFinite(subtotal) && subtotal > 0) {
+      summaryRows.push(['Subtotal', money(subtotal)]);
+    } else if (totals.gross > 0) {
+      summaryRows.push(['Subtotal', money(totals.gross)]);
+    }
+    if (shownDiscount > 0) {
+      summaryRows.push(['Discount', `-${money(shownDiscount)}`]);
+    }
+    const taxTotal = Number(input.taxTotal);
+    if (Number.isFinite(taxTotal) && taxTotal > 0) {
+      summaryRows.push(['Tax', money(taxTotal)]);
+    } else if (totals.tax > 0) {
+      summaryRows.push(['Tax', money(totals.tax)]);
+    }
+    const shipping = Number(input.shippingCharges) || 0;
+    const other = Number(input.otherCharges) || 0;
+    const roundOff = Number(input.roundOff) || 0;
+    if (shipping > 0) summaryRows.push(['Shipping', money(shipping)]);
+    if (other > 0) summaryRows.push(['Other Charges', money(other)]);
+    if (roundOff !== 0) {
+      summaryRows.push([
+        'Round Off',
+        `${roundOff > 0 ? '+' : '-'}${money(Math.abs(roundOff))}`,
+      ]);
+    }
+    const grand = Number(input.grandTotal);
+    if (Number.isFinite(grand) && grand > 0) {
+      summaryRows.push(['Grand Total', money(grand)]);
+    } else if (totals.invoice > 0) {
+      summaryRows.push(['Grand Total', money(totals.invoice)]);
+    }
+    if (summaryRows.length) drawPurchaseDetails(summaryRows, half, true);
+  }
 
   // ── Signature | Comments ──
   const footBoxH = 28;
@@ -523,12 +593,14 @@ function mapLineItems(rawItems: any[]): SalesTaxInvoiceLine[] {
       item.quantity ?? item.qty ?? item.deliveredQuantity ?? item.receivingQuantity ?? 0
     );
     const price = Number(item.unitPrice ?? item.price ?? 0);
-    const discount = Number(item.discount || 0);
+    const discountPct = Number(item.discount ?? item.discountPercent ?? item.discountPct ?? 0);
+    const gross = qty * price;
     const value = Number(
       item.taxableAmount ??
         item.subtotal ??
-        item.totalPrice ??
-        qty * price * (1 - discount / 100)
+        (Number.isFinite(Number(item.totalPrice)) && !item.taxAmount
+          ? Number(item.totalPrice)
+          : gross * (1 - discountPct / 100))
     );
     const ratePct = Number(item.taxRate ?? item.taxPercent ?? 0);
     const taxAmount = Number(item.taxAmount ?? (value * ratePct) / 100);
@@ -541,6 +613,7 @@ function mapLineItems(rawItems: any[]): SalesTaxInvoiceLine[] {
       hsCode: item.hsCode || item.product?.hsCode || '',
       qty,
       price,
+      discountPct,
       value,
       ratePct,
       taxAmount,
@@ -597,6 +670,12 @@ function partyFromDoc(doc: any, company: CompanyTaxInfo) {
   };
 }
 
+function jobCardHeaderLines(invoice: { jobCardNumber?: string; jobCardNumbers?: string | string[] }) {
+  const raw = invoice.jobCardNumber || invoice.jobCardNumbers;
+  const number = Array.isArray(raw) ? raw.filter(Boolean).join(', ') : String(raw || '').trim();
+  return number ? [['Job Card No', number] as [string, string]] : [];
+}
+
 /** Build Sales Tax Invoice input from a sales invoice API payload + company info. */
 export function buildSalesTaxInvoiceInput(
   invoice: any,
@@ -619,7 +698,15 @@ export function buildSalesTaxInvoiceInput(
     supplier,
     billTo,
     items: mapLineItems(invoice.items || []),
+    subtotal: Number(invoice.subtotal) || 0,
+    discountTotal: Number(invoice.discountTotal ?? invoice.totalDiscount) || 0,
+    taxTotal: Number(invoice.taxTotal ?? invoice.totalTax) || 0,
+    shippingCharges: Number(invoice.shippingCharges) || 0,
+    otherCharges: Number(invoice.otherCharges) || 0,
+    roundOff: Number(invoice.roundOff) || 0,
+    grandTotal: Number(invoice.grandTotal) || 0,
     comments: sanitizeInvoiceNotes(invoice.notes || invoice.comments || ''),
+    headerLines: jobCardHeaderLines(invoice),
     fbrInvoiceNumber: fbrEnabled ? fbrInvoiceNumber : undefined,
     fbrEnabled,
     logo: company.logo,
@@ -644,6 +731,10 @@ export function buildSalesTaxOrderInput(
     supplier,
     billTo,
     items: mapLineItems(order.items || []),
+    subtotal: Number(order.subtotal) || 0,
+    discountTotal: Number(order.discountTotal ?? order.totalDiscount) || 0,
+    taxTotal: Number(order.taxTotal ?? order.totalTax) || 0,
+    grandTotal: Number(order.grandTotal) || 0,
     comments: sanitizeInvoiceNotes(
       order.customerNotes || order.orderNotes || order.notes || ''
     ),

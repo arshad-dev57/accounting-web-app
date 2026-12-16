@@ -2,9 +2,9 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Receipt, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -32,7 +32,8 @@ import { useModulePageVisible } from '../../../components/ModuleViewHost';
 
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 
-export default function PurchaseInvoicesPage() {
+function PurchaseInvoicesPageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const router = useRouter();
   const isPageVisible = useModulePageVisible();
   const [invoices, setInvoices] = useState<PurchaseInvoiceModel[]>([]);
@@ -40,7 +41,7 @@ export default function PurchaseInvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
@@ -769,4 +770,12 @@ export default function PurchaseInvoicesPage() {
   );
 }
 
-export { PurchaseInvoicesPage };
+export function PurchaseInvoicesPage() {
+  return (
+    <Suspense fallback={null}>
+      <PurchaseInvoicesPageInner />
+    </Suspense>
+  );
+}
+
+export default PurchaseInvoicesPage;

@@ -26,6 +26,8 @@ export interface BackupCompanyOption {
   isOwner?: boolean;
 }
 
+export type BackupDestination = 'local' | 'cloud';
+
 export interface BackupJob {
   id: string;
   backupType: string;
@@ -42,6 +44,9 @@ export interface BackupJob {
   expiresAt?: string | null;
   companies?: { companyId: string; companyName: string }[];
   isPreRestoreSnapshot?: boolean;
+  /** local = for download to computer; cloud = kept on platform backup storage */
+  destination?: BackupDestination | string;
+  storageProvider?: string | null;
 }
 
 export interface BackupListResult {
@@ -65,14 +70,41 @@ export const backupApi = {
     return unwrap(res);
   },
 
-  async create(companyIds: string[], name?: string): Promise<{ job: BackupJob }> {
-    const res = await apiClient.post('/api/backups', { companyIds, name });
+  async create(
+    companyIds: string[],
+    opts?: { name?: string; destination?: BackupDestination }
+  ): Promise<{ job: BackupJob }> {
+    const res = await apiClient.post('/api/backups', {
+      companyIds,
+      name: opts?.name,
+      destination: opts?.destination || 'cloud',
+    });
     return unwrap(res);
   },
 
   async get(id: string): Promise<{ job: BackupJob }> {
     const res = await apiClient.get(`/api/backups/${id}`);
     return unwrap(res);
+  },
+
+  /** Poll until the backup job finishes (or fails / times out). */
+  async waitUntilReady(
+    id: string,
+    opts?: { timeoutMs?: number; intervalMs?: number; onProgress?: (job: BackupJob) => void }
+  ): Promise<BackupJob> {
+    const timeoutMs = opts?.timeoutMs ?? 10 * 60 * 1000;
+    const intervalMs = opts?.intervalMs ?? 2000;
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      const { job } = await this.get(id);
+      opts?.onProgress?.(job);
+      if (job.status === 'COMPLETED') return job;
+      if (job.status === 'FAILED') {
+        throw new Error(job.errorMessage || 'Backup failed');
+      }
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+    throw new Error('Backup is still processing. Refresh history and download when Completed.');
   },
 
   async remove(id: string): Promise<void> {
@@ -90,6 +122,22 @@ export const backupApi = {
 
   async validate(id: string): Promise<any> {
     const res = await apiClient.post(`/api/backups/${id}/validate`, {});
+    return unwrap(res);
+  },
+
+  /**
+   * Upload a previously downloaded backup ZIP from the user's computer.
+   * Registers it in backup history so it can be restored on the live cloud database.
+   */
+  async uploadFromComputer(file: File): Promise<{ job: BackupJob; unauthorizedCompanyIds?: string[] }> {
+    if (!file) throw new Error('Select a backup ZIP file');
+    const name = file.name.toLowerCase();
+    if (!name.endsWith('.zip')) {
+      throw new Error('Only Bisonstechs backup ZIP files are supported');
+    }
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const res = await apiClient.post('/api/backups/upload', form);
     return unwrap(res);
   },
 

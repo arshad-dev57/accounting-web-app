@@ -2,7 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Plus, Search, RefreshCw, ShoppingCart, Package, User,
   Truck, DollarSign, Clock, X, ChevronDown,
@@ -472,7 +473,8 @@ function CustomerPickerModal({
 // ─────────────────────────────────────────────────────────────────────────────
 // MAIN PAGE
 // ─────────────────────────────────────────────────────────────────────────────
-export function SalesOrdersPage() {
+function SalesOrdersPageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const { symbol, formatAmount } = useCurrency();
   const locationCtx = useLocationOptional();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -491,7 +493,7 @@ export function SalesOrdersPage() {
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
 
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [statusFilter, setStatusFilter] = useState('all');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
@@ -2534,6 +2536,14 @@ function CreateOrderForm({
         />
       )}
     </form>
+  );
+}
+
+export function SalesOrdersPage() {
+  return (
+    <Suspense fallback={null}>
+      <SalesOrdersPageInner />
+    </Suspense>
   );
 }
 

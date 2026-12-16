@@ -14,9 +14,12 @@ export interface Product {
   supplierId: string;
   supplierName?: string;
   costPrice: number;
+  averageCost?: number | null;
   sellingPrice: number;
   currentStock: number;
   companyStock?: number;
+  reservedStock?: number;
+  availableStock?: number;
   locationStock?: number;
   minimumStock: number;
   maximumStock: number;

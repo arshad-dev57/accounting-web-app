@@ -70,39 +70,39 @@ function useAccountingTopGroups(): ModuleTopNavGroup[] {
 
   const accountingPages = [
     { path: '/accounting/dashboard', label: 'Dashboard', permission: 'dashboard' },
-    { path: '/accounting/accounts', label: 'Chart of Accounts', permission: 'chart-of-accounts' },
-    { path: '/accounting/bank-Accounts', label: 'Bank Accounts', permission: 'bank-accounts' },
-    { path: '/accounting/sales-invoices', label: 'Sales Invoices', permission: 'invoices' },
-    { path: '/accounting/purchase-invoices', label: 'Purchase Invoices', permission: 'invoices' },
-    { path: '/accounting/sales-payments', label: 'Invoice Receipts', permission: 'invoices' },
-    { path: '/accounting/purchase-payments', label: 'Invoice Payments', permission: 'invoices' },
-    { path: '/accounting/accounts-receivable', label: 'Accounts Receivable', permission: 'accounts-receivable' },
+    { path: '/accounting/accounts', label: 'Chart of Accounts', permission: 'chart_of_accounts' },
+    { path: '/accounting/bank-Accounts', label: 'Bank Accounts', permission: 'bank_accounts' },
+    { path: '/accounting/sales-invoices', label: 'Sales Invoices', permission: 'accounts_receivable' },
+    { path: '/accounting/purchase-invoices', label: 'Purchase Invoices', permission: 'accounts_payable' },
+    { path: '/accounting/sales-payments', label: 'Invoice Receipts', permission: 'accounts_receivable' },
+    { path: '/accounting/purchase-payments', label: 'Invoice Payments', permission: 'accounts_payable' },
+    { path: '/accounting/accounts-receivable', label: 'Accounts Receivable', permission: 'accounts_receivable' },
     ...(showInstallments
-      ? [{ path: '/accounting/installments', label: 'Installments', permission: 'accounts-receivable' as const }]
+      ? [{ path: '/accounting/installments', label: 'Installments', permission: 'accounts_receivable' as const }]
       : []),
     { path: '/accounting/income', label: 'Income Receipts', permission: 'income' },
     { path: '/accounting/expenses', label: 'Expense Payments', permission: 'expenses' },
-    { path: '/accounting/budgets', label: 'Budgets', permission: 'expenses' },
-    { path: '/accounting/budgets/vs-actual', label: 'Budget vs Actual', permission: 'expenses' },
-    { path: '/accounting/accounts-payable', label: 'Accounts Payable', permission: 'accounts-payable' },
-    { path: '/accounting/journal-entries', label: 'Journal Entries', permission: 'journal-entries' },
-    { path: '/accounting/general-ledger', label: 'General Ledger', permission: 'general-ledger' },
-    { path: '/accounting/trial-balance', label: 'Trial Balance', permission: 'trial-balance' },
-    { path: '/accounting/fixed-assets', label: 'Fixed Assets', permission: 'fixed-assets' },
-    { path: '/accounting/loans-borrowings', label: 'Loans & Borrowings', permission: 'loans-borrowings' },
-    { path: '/accounting/capital-equity', label: 'Capital & Equity', permission: 'capital-equity' },
-    { path: '/accounting/cost-centers', label: 'Cost Centers', permission: 'expenses' },
+    { path: '/accounting/budgets', label: 'Budgets', permission: 'budgets' },
+    { path: '/accounting/budgets/vs-actual', label: 'Budget vs Actual', permission: 'budgets' },
+    { path: '/accounting/accounts-payable', label: 'Accounts Payable', permission: 'accounts_payable' },
+    { path: '/accounting/journal-entries', label: 'Journal Entries', permission: 'journal_entries' },
+    { path: '/accounting/general-ledger', label: 'General Ledger', permission: 'general_ledger' },
+    { path: '/accounting/trial-balance', label: 'Trial Balance', permission: 'trial_balance' },
+    { path: '/accounting/fixed-assets', label: 'Fixed Assets', permission: 'fixed_assets' },
+    { path: '/accounting/loans-borrowings', label: 'Loans & Borrowings', permission: 'loans' },
+    { path: '/accounting/capital-equity', label: 'Capital & Equity', permission: 'capital_equity' },
+    { path: '/accounting/cost-centers', label: 'Cost Centers', permission: 'cost_centers' },
   ];
   const reportPages = [
-    { path: '/accounting/reports', label: 'Accounting Reports', permission: 'journal-entries' },
-    { path: '/accounting/profit-loss', label: 'Profit & Loss', permission: 'profit-loss' },
-    { path: '/accounting/balance-sheet', label: 'Balance Sheet', permission: 'balance-sheet' },
-    { path: '/accounting/cash-flow', label: 'Cash Flow', permission: 'cash-flow' },
-    { path: '/accounting/aged-recievables', label: 'Aged Receivables', permission: 'aged-receivables' },
+    { path: '/accounting/reports', label: 'Accounting Reports', permission: 'reports' },
+    { path: '/accounting/profit-loss', label: 'Profit & Loss', permission: 'profit_loss' },
+    { path: '/accounting/balance-sheet', label: 'Balance Sheet', permission: 'balance_sheet' },
+    { path: '/accounting/cash-flow', label: 'Cash Flow', permission: 'cash_flow' },
+    { path: '/accounting/aged-recievables', label: 'Aged Receivables', permission: 'aged_receivables' },
   ];
   const settingsPages = [
-    { path: '/accounting/fiscal-years', label: 'Fiscal Years', permission: 'settings' },
-    { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
+    { path: '/accounting/fiscal-years', label: 'Fiscal Years', permission: 'fiscal_years' },
+    { path: '/tax', label: 'Tax Compliance', permission: 'fiscal_years' },
   ];
   const allow = (permission: string) => isAdmin || hasSubPageAccess('accounting', permission);
   return [
@@ -144,51 +144,51 @@ function AccountingSidebar() {
   };
   const accountingPages = [
     { path: '/accounting/dashboard', label: 'Dashboard', permission: 'dashboard' },
-    { path: '/accounting/accounts', label: 'Chart of Accounts', permission: 'chart-of-accounts' },
-    { path: '/accounting/bank-Accounts', label: 'Bank Accounts', permission: 'bank-accounts' },
-    // { path: '/accounting/bank-Accounts/reconciliation', label: 'Bank Reconciliation', permission: 'bank-accounts' },
-    { path: '/accounting/sales-invoices', label: 'Sales Invoices', permission: 'invoices', iconKey: 'sales-invoices' },
-    { path: '/accounting/purchase-invoices', label: 'Purchase Invoices', permission: 'invoices', iconKey: 'purchase-invoices' },
-    { path: '/accounting/sales-payments', label: 'Invoice Receipts', permission: 'invoices', iconKey: 'payments-received' },
-    { path: '/accounting/purchase-payments', label: 'Invoice Payments', permission: 'invoices', iconKey: 'payments-made' },
+    { path: '/accounting/accounts', label: 'Chart of Accounts', permission: 'chart_of_accounts' },
+    { path: '/accounting/bank-Accounts', label: 'Bank Accounts', permission: 'bank_accounts' },
+    // { path: '/accounting/bank-Accounts/reconciliation', label: 'Bank Reconciliation', permission: 'bank_accounts' },
+    { path: '/accounting/sales-invoices', label: 'Sales Invoices', permission: 'accounts_receivable', iconKey: 'sales-invoices' },
+    { path: '/accounting/purchase-invoices', label: 'Purchase Invoices', permission: 'accounts_payable', iconKey: 'purchase-invoices' },
+    { path: '/accounting/sales-payments', label: 'Invoice Receipts', permission: 'accounts_receivable', iconKey: 'payments-received' },
+    { path: '/accounting/purchase-payments', label: 'Invoice Payments', permission: 'accounts_payable', iconKey: 'payments-made' },
     // { path: '/accounting/credit-notes', label: 'Credit Notes', permission: 'credit-notes' },
-    { path: '/accounting/accounts-receivable', label: 'Accounts Receivable', permission: 'accounts-receivable' },
+    { path: '/accounting/accounts-receivable', label: 'Accounts Receivable', permission: 'accounts_receivable' },
     // { path: '/accounting/bills', label: 'Bills', permission: 'bills' },
     ...(showInstallments
       ? [
           {
             path: '/accounting/installments',
             label: 'Installments',
-            permission: 'accounts-receivable' as const,
+            permission: 'accounts_receivable' as const,
             iconKey: 'installments',
           },
         ]
       : []),
     { path: '/accounting/income', label: 'Income Receipts', permission: 'income' },
     { path: '/accounting/expenses', label: 'Expense Payments', permission: 'expenses' },
-    { path: '/accounting/budgets', label: 'Budgets', permission: 'expenses', iconKey: 'budgets' },
-    { path: '/accounting/budgets/vs-actual', label: 'Budget vs Actual', permission: 'expenses', iconKey: 'budget-vs-actual' },
-    { path: '/accounting/accounts-payable', label: 'Accounts Payable', permission: 'accounts-payable' },
-    { path: '/accounting/journal-entries', label: 'Journal Entries', permission: 'journal-entries' },
-    { path: '/accounting/general-ledger', label: 'General Ledger', permission: 'general-ledger' },
-    { path: '/accounting/trial-balance', label: 'Trial Balance', permission: 'trial-balance' },
-    { path: '/accounting/fixed-assets', label: 'Fixed Assets', permission: 'fixed-assets' },
-    { path: '/accounting/loans-borrowings', label: 'Loans & Borrowings', permission: 'loans-borrowings' },
-    { path: '/accounting/capital-equity', label: 'Capital & Equity', permission: 'capital-equity' },
-    { path: '/accounting/cost-centers', label: 'Cost Centers', permission: 'expenses', iconKey: 'cost-centers' },
+    { path: '/accounting/budgets', label: 'Budgets', permission: 'budgets', iconKey: 'budgets' },
+    { path: '/accounting/budgets/vs-actual', label: 'Budget vs Actual', permission: 'budgets', iconKey: 'budget-vs-actual' },
+    { path: '/accounting/accounts-payable', label: 'Accounts Payable', permission: 'accounts_payable' },
+    { path: '/accounting/journal-entries', label: 'Journal Entries', permission: 'journal_entries' },
+    { path: '/accounting/general-ledger', label: 'General Ledger', permission: 'general_ledger' },
+    { path: '/accounting/trial-balance', label: 'Trial Balance', permission: 'trial_balance' },
+    { path: '/accounting/fixed-assets', label: 'Fixed Assets', permission: 'fixed_assets' },
+    { path: '/accounting/loans-borrowings', label: 'Loans & Borrowings', permission: 'loans' },
+    { path: '/accounting/capital-equity', label: 'Capital & Equity', permission: 'capital_equity' },
+    { path: '/accounting/cost-centers', label: 'Cost Centers', permission: 'cost_centers', iconKey: 'cost-centers' },
   ];
 
   const reportPages = [
-    { path: '/accounting/reports', label: 'Accounting Reports', permission: 'journal-entries' },
-    { path: '/accounting/profit-loss', label: 'Profit & Loss', permission: 'profit-loss' },
-    { path: '/accounting/balance-sheet', label: 'Balance Sheet', permission: 'balance-sheet' },
-    { path: '/accounting/cash-flow', label: 'Cash Flow', permission: 'cash-flow' },
-    { path: '/accounting/aged-recievables', label: 'Aged Receivables', permission: 'aged-receivables' },
+    { path: '/accounting/reports', label: 'Accounting Reports', permission: 'reports' },
+    { path: '/accounting/profit-loss', label: 'Profit & Loss', permission: 'profit_loss' },
+    { path: '/accounting/balance-sheet', label: 'Balance Sheet', permission: 'balance_sheet' },
+    { path: '/accounting/cash-flow', label: 'Cash Flow', permission: 'cash_flow' },
+    { path: '/accounting/aged-recievables', label: 'Aged Receivables', permission: 'aged_receivables' },
   ];
 
   const settingsPages = [
-    { path: '/accounting/fiscal-years', label: 'Fiscal Years', permission: 'settings' },
-    { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
+    { path: '/accounting/fiscal-years', label: 'Fiscal Years', permission: 'fiscal_years' },
+    { path: '/tax', label: 'Tax Compliance', permission: 'fiscal_years' },
   ];
 
   const filteredAccountingPages = accountingPages.filter(page =>
@@ -234,30 +234,42 @@ function AccountingSidebar() {
             <div className="ml-6 mt-1 space-y-1">
               {filteredAccountingPages.map((page) => {
                 const iconMap: Record<string, React.ReactNode> = {
-                  'dashboard': <Home className="w-4 h-4" />,
+                  dashboard: <Home className="w-4 h-4" />,
+                  chart_of_accounts: <Banknote className="w-4 h-4" />,
                   'chart-of-accounts': <Banknote className="w-4 h-4" />,
+                  bank_accounts: <Building2 className="w-4 h-4" />,
                   'bank-accounts': <Building2 className="w-4 h-4" />,
+                  bank_reconciliation: <Scale className="w-4 h-4" />,
                   'bank-reconciliation': <Scale className="w-4 h-4" />,
-                  'invoices': <Receipt className="w-4 h-4" />,
+                  invoices: <Receipt className="w-4 h-4" />,
                   'sales-invoices': <Receipt className="w-4 h-4" />,
                   'purchase-invoices': <FileText className="w-4 h-4" />,
                   'payments-received': <DollarSign className="w-4 h-4" />,
                   'credit-notes': <FileText className="w-4 h-4" />,
+                  accounts_receivable: <Users className="w-4 h-4" />,
                   'accounts-receivable': <Users className="w-4 h-4" />,
-                  'installments': <CalendarClock className="w-4 h-4" />,
-                  'bills': <FileText className="w-4 h-4" />,
+                  installments: <CalendarClock className="w-4 h-4" />,
+                  bills: <FileText className="w-4 h-4" />,
                   'payments-made': <CreditCard className="w-4 h-4" />,
-                  'expenses': <Wallet className="w-4 h-4" />,
-                  'budgets': <PieChart className="w-4 h-4" />,
+                  expenses: <Wallet className="w-4 h-4" />,
+                  budgets: <PieChart className="w-4 h-4" />,
                   'budget-vs-actual': <Scale className="w-4 h-4" />,
+                  accounts_payable: <Receipt className="w-4 h-4" />,
                   'accounts-payable': <Receipt className="w-4 h-4" />,
-                  'income': <TrendingUp className="w-4 h-4" />,
+                  income: <TrendingUp className="w-4 h-4" />,
+                  journal_entries: <FileSpreadsheet className="w-4 h-4" />,
                   'journal-entries': <FileSpreadsheet className="w-4 h-4" />,
+                  general_ledger: <BookOpen className="w-4 h-4" />,
                   'general-ledger': <BookOpen className="w-4 h-4" />,
+                  trial_balance: <Scale className="w-4 h-4" />,
                   'trial-balance': <Scale className="w-4 h-4" />,
+                  fixed_assets: <Package className="w-4 h-4" />,
                   'fixed-assets': <Package className="w-4 h-4" />,
+                  loans: <Handshake className="w-4 h-4" />,
                   'loans-borrowings': <Handshake className="w-4 h-4" />,
+                  capital_equity: <Landmark className="w-4 h-4" />,
                   'capital-equity': <Landmark className="w-4 h-4" />,
+                  cost_centers: <Layers className="w-4 h-4" />,
                   'cost-centers': <Layers className="w-4 h-4" />,
                 };
 
@@ -300,10 +312,15 @@ function AccountingSidebar() {
             <div className="ml-6 mt-1 space-y-1">
               {filteredReportPages.map((page) => {
                 const iconMap: Record<string, React.ReactNode> = {
+                  reports: <FileSpreadsheet className="w-4 h-4" />,
                   'journal-entries': <FileSpreadsheet className="w-4 h-4" />,
+                  balance_sheet: <FileText className="w-4 h-4" />,
                   'balance-sheet': <FileText className="w-4 h-4" />,
+                  profit_loss: <TrendingUp className="w-4 h-4" />,
                   'profit-loss': <TrendingUp className="w-4 h-4" />,
+                  cash_flow: <DollarSign className="w-4 h-4" />,
                   'cash-flow': <DollarSign className="w-4 h-4" />,
+                  aged_receivables: <Clock className="w-4 h-4" />,
                   'aged-receivables': <Clock className="w-4 h-4" />,
                 };
 
@@ -344,8 +361,10 @@ function AccountingSidebar() {
             <div className="ml-6 mt-1 space-y-1">
               {filteredSettingsPages.map((page) => {
                 const iconMap: Record<string, React.ReactNode> = {
-                  'currency': <DollarSign className="w-4 h-4" />,
-                  'settings': <Settings className="w-4 h-4" />,
+                  currency: <DollarSign className="w-4 h-4" />,
+                  fiscal_years: <Settings className="w-4 h-4" />,
+                  'fiscal-years': <Settings className="w-4 h-4" />,
+                  settings: <Settings className="w-4 h-4" />,
                   '*': <CreditCard className="w-4 h-4" />,
                 };
 

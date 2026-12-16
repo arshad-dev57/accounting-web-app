@@ -27,88 +27,130 @@ import {
   Trash2,
   Award,
   BookOpen,
+  ClipboardList,
 } from 'lucide-react';
 import { usePermissions } from '../../lib/usePermissions';
 import { SUBSCRIPTION_PURCHASE_UI_ENABLED } from '../../lib/subscription-ui';
-import ProfileDropdown from '../../components/ProfileDropdown';
 import LocationSelect from '../../components/LocationSelect';
-import { BrandHeader, TopBarBrand } from '../../components/BrandHeader';
+import { BrandHeader } from '../../components/BrandHeader';
 import { CollapsibleSidebar } from '../../components/CollapsibleSidebar';
 import { ModuleChrome } from '../../components/ModuleChrome';
 import type { ModuleTopNavGroup } from '../../components/ModuleTopNav';
-import AppBreadcrumbs from '../../components/AppBreadcrumbs';
-import GlobalSearch from '../../components/GlobalSearch';
-import NotificationDropdown from '../../components/NotificationDropdown';
 import { performLogout } from '../../lib/auth-logout';
 import { FiscalYearProvider } from '../../lib/fiscal-year-context';
 import { LocationProvider } from '../../lib/location-context';
 import { useSidebarCollapsed } from '../../lib/sidebar-collapse';
 import ModuleViewHost from '../../components/ModuleViewHost';
-import {
-  warehouseViewHostConfig,
-} from '../../lib/module-view-host/registries';
+import { warehouseViewHostConfig } from '../../lib/module-view-host/registries';
 import { keepAliveNavProps } from '../../lib/module-view-host/nav-props';
 import {
   crossModuleNavProps,
   moduleEntryHref,
 } from '../../lib/module-view-host/cross-module-nav';
 
-// ============================================================
-// WAREHOUSE SIDEBAR
-// ============================================================
+type NavItem = {
+  icon: React.ReactNode;
+  label: string;
+  path: string;
+  /** warehouse sub-page permission, or '*' */
+  permission: string;
+  /** For cross-module links (purchases / sales / import) */
+  moduleAccess?: string;
+};
+
+type NavSection = {
+  title: string;
+  items: NavItem[];
+};
+
+/**
+ * Stock module navigation — Item → Transactions → Reports → Setup.
+ * Labels match standard inventory ERP terminology (no third-party product names).
+ */
+function useInventoryNavSections(): NavSection[] {
+  return [
+    {
+      title: 'Stock',
+      items: [
+        { icon: <LayoutDashboard className="w-5 h-5" />, label: 'Dashboard', path: '/warehouse/dashboard', permission: 'dashboard' },
+      ],
+    },
+    {
+      title: 'Items',
+      items: [
+        // Keys match RBAC catalog: inventory.products / categories / warehouses / import / product_settings
+        { icon: <Package className="w-5 h-5" />, label: 'Item', path: '/warehouse/products', permission: 'products' },
+        { icon: <FolderTree className="w-5 h-5" />, label: 'Item Group', path: '/warehouse/categories', permission: 'categories' },
+        { icon: <Award className="w-5 h-5" />, label: 'Brand', path: '/warehouse/brands', permission: 'product_settings' },
+        { icon: <Warehouse className="w-5 h-5" />, label: 'Warehouse', path: '/warehouse/locations', permission: 'warehouses' },
+        { icon: <Upload className="w-5 h-5" />, label: 'Import Items', path: '/warehouse/import', permission: 'import' },
+      ],
+    },
+    {
+      title: 'Transactions',
+      items: [
+        { icon: <ClipboardList className="w-5 h-5" />, label: 'Stock Entry', path: '/warehouse/stock-movement', permission: 'stock' },
+        { icon: <ArrowLeftRight className="w-5 h-5" />, label: 'Material Transfer', path: '/warehouse/transfers', permission: 'transfers' },
+        { icon: <Trash2 className="w-5 h-5" />, label: 'Stock Write-Off', path: '/warehouse/write-offs', permission: 'write_offs' },
+      ],
+    },
+    {
+      title: 'Stock Reports',
+      items: [
+        { icon: <BookOpen className="w-5 h-5" />, label: 'Stock Ledger', path: '/warehouse/stock-ledger', permission: 'stock' },
+        { icon: <BarChart3 className="w-5 h-5" />, label: 'Stock Balance', path: '/warehouse/reports/stock-summary', permission: 'reports' },
+        { icon: <Wallet className="w-5 h-5" />, label: 'Stock Valuation', path: '/warehouse/inventory-valuation', permission: 'inventory_valuation' },
+        { icon: <AlertTriangle className="w-5 h-5" />, label: 'Item Shortage', path: '/warehouse/reports/low-stock', permission: 'reports' },
+        { icon: <CalendarClock className="w-5 h-5" />, label: 'Batch Expiry', path: '/warehouse/reports/expiry', permission: 'reports' },
+      ],
+    },
+    {
+      title: 'Setup',
+      items: [
+        { icon: <Settings className="w-5 h-5" />, label: 'Units of Measure', path: '/settings/units', permission: 'product_settings' },
+        { icon: <Users className="w-5 h-5" />, label: 'Suppliers', path: '/warehouse/suppliers', permission: 'suppliers' },
+        { icon: <Users className="w-5 h-5" />, label: 'Customers', path: '/warehouse/customers', permission: 'customers' },
+        { icon: <CreditCard className="w-5 h-5" />, label: 'Subscription Plans', path: '/plans', permission: '*' },
+      ],
+    },
+  ];
+}
+
+function pathIsWarehouse(path: string) {
+  return path.startsWith('/warehouse');
+}
 
 function useWarehouseTopGroups(): ModuleTopNavGroup[] {
-  const { hasSubPageAccess, isAdmin } = usePermissions();
-  const menuItems = [
-    { label: 'Dashboard', path: '/warehouse/dashboard', permission: 'dashboard' },
-    { label: 'Products', path: '/warehouse/products', permission: 'products' },
-    { label: 'Import Inventory', path: '/warehouse/import', permission: 'products' },
-    { label: 'Categories', path: '/warehouse/categories', permission: 'categories' },
-    { label: 'Brands', path: '/warehouse/brands', permission: 'products' },
-    { label: 'Suppliers', path: '/warehouse/suppliers', permission: 'suppliers' },
-    { label: 'Stock Movement', path: '/warehouse/stock-movement', permission: 'stock-movement' },
-    { label: 'Product Transfer', path: '/warehouse/transfers', permission: 'stock-movement' },
-    { label: 'Stock Write-Offs', path: '/warehouse/write-offs', permission: 'stock-movement' },
-    { label: 'Warehouses', path: '/warehouse/locations', permission: 'products' },
-    { label: 'Customers', path: '/warehouse/customers', permission: 'customers' },
-    { label: 'Inventory Valuation', path: '/warehouse/inventory-valuation', permission: 'inventory-valuation' },
-    { label: 'Stock Ledger', path: '/warehouse/stock-ledger', permission: 'stock-movement' },
-    { label: 'Stock Summary', path: '/warehouse/reports/stock-summary', permission: 'stock-summary' },
-    { label: 'Low Stock Report', path: '/warehouse/reports/low-stock', permission: 'low-stock' },
-    { label: 'Expiry Report', path: '/warehouse/reports/expiry', permission: 'expiry' },
-    { label: 'Tax Compliance', path: '/tax', permission: 'settings' },
-    { label: 'Settings', path: '/warehouse/product-settings', permission: 'settings' },
-  ];
-  const items = menuItems.filter((p) => isAdmin || hasSubPageAccess('warehouse', p.permission) || p.permission === '*');
-  return [{ label: 'Inventory', items: items.map((p) => ({ label: p.label, href: p.path, keepAliveProps: keepAliveNavProps(warehouseViewHostConfig, p.path) })) }];
+  const { hasSubPageAccess, hasModuleAccess, isAdmin } = usePermissions();
+  const sections = useInventoryNavSections();
+
+  return sections
+    .map((section) => {
+      const items = section.items
+        .filter((item) => {
+          if (item.path === '/plans') return isAdmin && SUBSCRIPTION_PURCHASE_UI_ENABLED;
+          if (item.moduleAccess) {
+            return isAdmin || hasModuleAccess(item.moduleAccess);
+          }
+          return item.permission === '*' || isAdmin || hasSubPageAccess('warehouse', item.permission);
+        })
+        .map((item) => ({
+          label: item.label,
+          href: item.path,
+          keepAliveProps: pathIsWarehouse(item.path)
+            ? keepAliveNavProps(warehouseViewHostConfig, item.path)
+            : crossModuleNavProps(item.path),
+        }));
+      return { label: section.title, items };
+    })
+    .filter((g) => g.items.length > 0);
 }
 
 function WarehouseSidebar() {
   const pathname = usePathname();
   const { collapsed } = useSidebarCollapsed();
   const { hasSubPageAccess, hasModuleAccess, isAdmin } = usePermissions();
-
-  const menuItems = [
-    { icon: <LayoutDashboard className="w-5 h-5" />, label: 'Dashboard', path: '/warehouse/dashboard', permission: 'dashboard' },
-    { icon: <Package className="w-5 h-5" />, label: 'Products', path: '/warehouse/products', permission: 'products' },
-    { icon: <Upload className="w-5 h-5" />, label: 'Import Inventory', path: '/warehouse/import', permission: 'products' },
-    { icon: <FolderTree className="w-5 h-5" />, label: 'Categories', path: '/warehouse/categories', permission: 'categories' },
-    { icon: <Award className="w-5 h-5" />, label: 'Brands', path: '/warehouse/brands', permission: 'products' },
-    { icon: <Users className="w-5 h-5" />, label: 'Suppliers', path: '/warehouse/suppliers', permission: 'suppliers' },
-    { icon: <ArrowLeftRight className="w-5 h-5" />, label: 'Stock Movement', path: '/warehouse/stock-movement', permission: 'stock-movement' },
-    { icon: <ArrowLeftRight className="w-5 h-5" />, label: 'Product Transfer', path: '/warehouse/transfers', permission: 'stock-movement' },
-    { icon: <Trash2 className="w-5 h-5" />, label: 'Stock Write-Offs', path: '/warehouse/write-offs', permission: 'stock-movement' },
-    { icon: <Warehouse className="w-5 h-5" />, label: 'Warehouses', path: '/warehouse/locations', permission: 'products' },
-    { icon: <Users className="w-5 h-5" />, label: 'Customers', path: '/warehouse/customers', permission: 'customers' },
-    { icon: <Wallet className="w-5 h-5" />, label: 'Inventory Valuation', path: '/warehouse/inventory-valuation', permission: 'inventory-valuation' },
-    { icon: <BookOpen className="w-5 h-5" />, label: 'Stock Ledger', path: '/warehouse/stock-ledger', permission: 'stock-movement' },
-    { icon: <BarChart3 className="w-5 h-5" />, label: 'Stock Summary', path: '/warehouse/reports/stock-summary', permission: 'stock-summary' },
-    { icon: <AlertTriangle className="w-5 h-5" />, label: 'Low Stock Report', path: '/warehouse/reports/low-stock', permission: 'low-stock' },
-    { icon: <CalendarClock className="w-5 h-5" />, label: 'Expiry Report', path: '/warehouse/reports/expiry', permission: 'expiry' },
-    { icon: <Settings className="w-5 h-5" />, label: 'Tax Compliance', path: '/tax', permission: 'settings' },
-    { icon: <Settings className="w-5 h-5" />, label: 'Settings', path: '/warehouse/product-settings', permission: 'settings' },
-    { icon: <CreditCard className="w-5 h-5" />, label: 'Subscription Plans', path: '/plans', permission: '*' },
-  ];
+  const sections = useInventoryNavSections();
 
   const mainMenuItems = [
     { icon: <Home className="w-5 h-5" />, label: 'Main Dashboard', path: '/dashboard' },
@@ -119,14 +161,13 @@ function WarehouseSidebar() {
   const isActive = (path: string) =>
     pathname === path || pathname.startsWith(`${path}/`);
 
-  // Filter menu items based on permissions
-  const filteredMenuItems = menuItems.filter(item => {
+  const filterItem = (item: NavItem) => {
     if (item.path === '/plans') return isAdmin && SUBSCRIPTION_PURCHASE_UI_ENABLED;
-    if (item.path === '/warehouse/locations') return isAdmin;
+    if (item.moduleAccess) return isAdmin || hasModuleAccess(item.moduleAccess);
     return item.permission === '*' || isAdmin || hasSubPageAccess('warehouse', item.permission);
-  });
+  };
 
-  const filteredMainMenuItems = mainMenuItems.filter(item => {
+  const filteredMainMenuItems = mainMenuItems.filter((item) => {
     if (item.path === '/dashboard') return true;
     if (item.path === '/accounting/dashboard') return isAdmin || hasModuleAccess('accounting');
     if (item.path === '/crm/dashboard') return isAdmin || hasModuleAccess('crm') || hasModuleAccess('sales');
@@ -135,39 +176,52 @@ function WarehouseSidebar() {
 
   return (
     <CollapsibleSidebar expandedClassName="w-56" expandedWidth={224}>
-      <BrandHeader subtitle="Inventory Module" />
+      <BrandHeader subtitle="Stock" />
 
-      {/* Menu Items */}
       <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
-        {!collapsed && (
-          <p className="px-2 text-[10px] font-semibold text-white/30 tracking-wider mb-3 sidebar-expanded-only">
-            INVENTORY MENU
-          </p>
-        )}
-        
-        {filteredMenuItems.map((item) => (
-          <Link
-            key={item.path}
-            href={item.path}
-            title={item.label}
-            {...keepAliveNavProps(warehouseViewHostConfig, item.path)}
-            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-all duration-200 group
-              ${isActive(item.path) 
-                ? 'bg-[#014582] text-white shadow-md shadow-[#014582]/30' 
-                : 'text-white/60 hover:text-white hover:bg-white/5'
-              }`}
-          >
-            <div className="flex items-center gap-3">
-              <span className={isActive(item.path) ? 'text-white' : 'text-white/40'}>
-                {item.icon}
-              </span>
-              <span className="text-sm font-medium sidebar-expanded-only">{item.label}</span>
+        {sections.map((section) => {
+          const items = section.items.filter(filterItem);
+          if (!items.length) return null;
+          return (
+            <div key={section.title} className="mb-3">
+              {!collapsed && (
+                <p className="px-2 text-[10px] font-semibold text-white/30 tracking-wider mb-1.5 sidebar-expanded-only">
+                  {section.title.toUpperCase()}
+                </p>
+              )}
+              {items.map((item) => {
+                const warehouseLink = pathIsWarehouse(item.path);
+                const href = warehouseLink ? item.path : moduleEntryHref(item.path);
+                const navProps = warehouseLink
+                  ? keepAliveNavProps(warehouseViewHostConfig, item.path)
+                  : crossModuleNavProps(item.path);
+                return (
+                  <Link
+                    key={`${item.label}-${item.path}`}
+                    href={href}
+                    title={item.label}
+                    {...navProps}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-all duration-200 group
+                      ${isActive(item.path)
+                        ? 'bg-[#014582] text-white shadow-md shadow-[#014582]/30'
+                        : 'text-white/60 hover:text-white hover:bg-white/5'
+                      }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className={isActive(item.path) ? 'text-white' : 'text-white/40'}>
+                        {item.icon}
+                      </span>
+                      <span className="text-sm font-medium sidebar-expanded-only">{item.label}</span>
+                    </div>
+                    {isActive(item.path) && !collapsed && (
+                      <ChevronRight className="w-4 h-4 text-white sidebar-expanded-only" />
+                    )}
+                  </Link>
+                );
+              })}
             </div>
-            {isActive(item.path) && !collapsed && (
-              <ChevronRight className="w-4 h-4 text-white sidebar-expanded-only" />
-            )}
-          </Link>
-        ))}
+          );
+        })}
 
         <div className="my-4 border-t border-white/10" />
 
@@ -200,19 +254,7 @@ function WarehouseSidebar() {
         ))}
       </div>
 
-      {/* Bottom Section */}
       <div className="px-3 pb-4 flex-shrink-0">
-        {isAdmin && SUBSCRIPTION_PURCHASE_UI_ENABLED && (
-          <Link
-            href="/plans"
-            title="Subscription Plans"
-            className="w-full flex items-center gap-3 px-3 py-2.5 mb-2 rounded-lg transition-all text-white/60 hover:text-white hover:bg-white/5"
-          >
-            <CreditCard className="w-5 h-5" />
-            <span className="text-sm font-medium sidebar-expanded-only">Subscription Plans</span>
-          </Link>
-        )}
-
         {!collapsed && (
           <div className="p-4 bg-[#014582]/10 rounded-xl border border-[#014582]/20 sidebar-help sidebar-expanded-only">
             <HelpCircle className="w-5 h-5 text-white mb-2" />
@@ -239,7 +281,7 @@ function WarehouseLayoutInner({ children }: { children: React.ReactNode }) {
   const topGroups = useWarehouseTopGroups();
   return (
     <ModuleChrome
-      title="Inventory Management"
+      title="Stock"
       icon={<Warehouse className="w-5 h-5 text-[#014582]" />}
       sidebar={<WarehouseSidebar />}
       topGroups={topGroups}

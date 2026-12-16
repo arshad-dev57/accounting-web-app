@@ -18,6 +18,8 @@ export type CommercialReportLayoutInput = {
   shipTo?: Pair;
   billTo?: string;
   metadata: Pair[];
+  /** Linked document numbers shown under the title, e.g. PO No / GRN No. */
+  links?: Pair[];
   terms: Pair[];
   schedule?: Pair;
   table: Pick<UserOptions, 'head' | 'body' | 'columnStyles'>;
@@ -72,6 +74,16 @@ export async function generateCommercialReportLayout(
     const lines = doc.splitTextToSize(value, maxWidth) as string[];
     doc.text(lines, x, at, { align });
     return at + Math.max(1, lines.length) * size * 0.42;
+  }
+
+  function drawLinks() {
+    const links = (input.links || []).filter(([, value]) => value);
+    if (!links.length) return;
+    const lineText = links.map(([label, value]) => `${label}: ${value}`).join('    ');
+    // Match the Vendor heading, which sits inside the table's left padding,
+    // and keep the baseline clear of the header rule.
+    const textInset = grid ? 2.5 : 2;
+    y = text(lineText, margin + textInset, y + 6, 10, true) + 2;
   }
 
   function line(at = y, weight = 0.25) {
@@ -131,6 +143,7 @@ export async function generateCommercialReportLayout(
     y = text(input.title, width / 2, y + 4, 25, true, inner, 'center') + 6;
     const overview: Pair[] = [input.number, input.date, [input.totalLabel, input.totalValue]];
     tiles(overview.filter(([, value]) => value), 8, true);
+    drawLinks();
     if (supplier) {
       const procurementParty = [company, input.status].filter(Boolean).join('\n');
       const supplierParty = [supplier, supplierId ? `Supplier ID: ${supplierId}` : ''].filter(Boolean).join('\n');
@@ -152,15 +165,40 @@ export async function generateCommercialReportLayout(
       const titleEnd = text(input.title, right, y + 4, 23, true, inner / 2, 'right');
       y = Math.max(brandEnd, input.status ? text(input.status, right, titleEnd, 15, false, inner / 2, 'right') : titleEnd) + 4;
       line(y, 0.7);
+      drawLinks();
     } else {
-      const nameEnd = text(input.company, right, y + 1, 20, true, inner / 2, 'right');
-      const departmentEnd = text(input.department || 'Procurement', right, nameEnd, 13, false, inner / 2, 'right');
-      if (logo) await drawFittedLogo(doc, logo, margin, y - 4, 22, 13);
-      const brandEnd = text(company.replaceAll('\n', ' | '), logo ? margin + 25 : margin, nameEnd - 1, 10, false, inner / 2 - (logo ? 26 : 3));
-      y = Math.max(departmentEnd, brandEnd) + 3;
+      // Letterhead: logo and company details on the left, name and department
+      // on the right, sharing one vertical band so neither side sits low.
+      const nameSize = 20;
+      const detailSize = 11;
+      const deptSize = 12;
+      const half = inner / 2 - 2;
+      const nameBaseline = y + 6;
+      text(input.company, right, nameBaseline, nameSize, true, half, 'right');
+      const deptBaseline = nameBaseline + 7.2;
+      const departmentEnd = text(input.department || 'Procurement', right, deptBaseline, deptSize, false, half, 'right');
+      const bandTop = nameBaseline - 6.2;
+      const bandHeight = Math.max(14, departmentEnd - bandTop - 1);
+      const brand = company.replaceAll('\n', ' | ');
+      const logoBox = Math.min(16, bandHeight);
+      const textX = logo ? margin + logoBox + 2.5 : margin;
+      const textWidth = Math.max(40, half - (logo ? logoBox + 4 : 0));
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(detailSize);
+      const brandLines = doc.splitTextToSize(brand, textWidth) as string[];
+      const lineStep = detailSize * 0.45;
+      const brandHeight = Math.max(1, brandLines.length) * lineStep;
+      let cursor = bandTop + Math.max(detailSize * 0.32, (bandHeight - brandHeight) / 2 + detailSize * 0.28);
+      if (logo) await drawFittedLogo(doc, logo, margin, bandTop, logoBox, bandHeight);
+      for (const line of brandLines) {
+        text(line, textX, cursor, detailSize, false, textWidth);
+        cursor += lineStep;
+      }
+      y = Math.max(departmentEnd, cursor) + 2;
       line();
       y = text([input.title, input.number[1]].filter(Boolean).join(' '), margin, y + 11, 25, true) + 3;
       line(y, 0.45);
+      drawLinks();
     }
     y += 6;
     const details = [

@@ -2,8 +2,9 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Receipt, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -110,7 +111,8 @@ interface WizardState {
 
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 
-export default function PurchaseOrdersPage() {
+function PurchaseOrdersPageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const { selectedLocationId } = useLocationOptional();
   const [orders, setOrders] = useState<PurchaseOrderModel[]>([]);
   const [filteredOrders, setFilteredOrders] = useState<PurchaseOrderModel[]>([]);
@@ -118,7 +120,7 @@ export default function PurchaseOrdersPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [userProfile, setUserProfile] = useState<any>(null);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [fromDate, setFromDate] = useState<string>('');
@@ -2989,4 +2991,12 @@ function ConfirmationModal({
   );
 }
 
-export { PurchaseOrdersPage };
+export function PurchaseOrdersPage() {
+  return (
+    <Suspense fallback={null}>
+      <PurchaseOrdersPageInner />
+    </Suspense>
+  );
+}
+
+export default PurchaseOrdersPage;

@@ -9,106 +9,89 @@ import {
 } from './permission-service';
 import { canViewRegisteredUsers } from './platform-owners';
 import { apiClient } from './api-client';
+import {
+  moduleKeyCandidates,
+  resolveSubPageResources,
+} from './permission-nav-aliases';
+import {
+  clearEffectivePermissionsCache,
+  getPermissionsInflight,
+  readEffectiveCache,
+  setPermissionsInflight,
+  writeEffectiveCache,
+  type EffectiveCachePayload,
+  type EffectivePermissionInfo,
+} from './effective-rbac-cache';
 
 // Effective RBAC permission hook
 export type { UserPermission };
 export type UserData = StoredUser;
+export type { EffectivePermissionInfo };
+export { clearEffectivePermissionsCache };
 
-export interface EffectivePermissionInfo {
-  granted: boolean;
-  scope?: string | null;
-  source?: string;
-  module?: string;
-  resource?: string;
-  action?: string;
-}
-
-const EFFECTIVE_CACHE_KEY = 'user_effective_rbac';
-/** Skip network if warm cache is younger than this. */
-const EFFECTIVE_TTL_MS = 30 * 60 * 1000;
-
-type EffectiveCachePayload = {
-  userId: string;
-  permissionMap: Record<string, EffectivePermissionInfo>;
-  scopes: Record<string, string>;
-  timestamp: number;
-};
-
-let permissionsInflight: Promise<EffectiveCachePayload | null> | null = null;
-
-function readEffectiveCache(userId: string): EffectiveCachePayload | null {
-  if (typeof window === 'undefined') return null;
-  const cachedRaw = localStorage.getItem(EFFECTIVE_CACHE_KEY);
-  if (!cachedRaw) return null;
-  try {
-    const cached = JSON.parse(cachedRaw) as EffectiveCachePayload;
-    if (cached.userId !== userId || !cached.permissionMap) {
-      localStorage.removeItem(EFFECTIVE_CACHE_KEY);
-      return null;
-    }
-    return cached;
-  } catch {
-    localStorage.removeItem(EFFECTIVE_CACHE_KEY);
-    return null;
-  }
-}
-
-function isEffectiveCacheFresh(cached: EffectiveCachePayload | null): boolean {
-  if (!cached) return false;
-  if (!Object.keys(cached.permissionMap || {}).length) return false;
-  return Date.now() - Number(cached.timestamp || 0) < EFFECTIVE_TTL_MS;
-}
-
-async function fetchEffectivePermissionsShared(
-  userId: string,
-  force = false
+/**
+ * Network fetch of effective permissions — only for login / explicit refresh.
+ * Result is written to localStorage (`user_effective_rbac`) for the whole session.
+ */
+async function fetchAndCacheEffectivePermissions(
+  userId: string
 ): Promise<EffectiveCachePayload | null> {
-  const warm = readEffectiveCache(userId);
-  if (!force && isEffectiveCacheFresh(warm)) return warm;
-  if (!force && permissionsInflight) return permissionsInflight;
+  const inflight = getPermissionsInflight();
+  if (inflight) return inflight;
 
-  permissionsInflight = (async () => {
+  clearEffectivePermissionsCache();
+
+  const request = (async () => {
     try {
       const res = await apiClient.get<any>(
         `/api/admin/roles/user-effective-permissions/${userId}`
       );
-      if (!res.success) return warm;
+      if (!res.success) return null;
       const payload = res.data?.data ?? res.data;
       const effective = payload?.effective;
-      if (!effective) return warm;
+      if (!effective) return null;
       const next: EffectiveCachePayload = {
         userId,
         permissionMap: effective.permissionMap || {},
         scopes: effective.scopes || {},
         timestamp: Date.now(),
       };
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(EFFECTIVE_CACHE_KEY, JSON.stringify(next));
-      }
+      writeEffectiveCache(next);
       return next;
     } catch {
-      return warm;
+      return null;
     } finally {
-      permissionsInflight = null;
+      setPermissionsInflight(null);
     }
   })();
 
-  return permissionsInflight;
+  setPermissionsInflight(request);
+  return request;
+}
+
+/** Call once at login (or tenant hydrate). Sidebar then uses cache only. */
+export async function prefetchEffectivePermissions(userId: string): Promise<void> {
+  if (!userId) return;
+  await fetchAndCacheEffectivePermissions(userId);
 }
 
 export function usePermissions() {
   const [user, setUser] = useState<UserData | null>(null);
-  /** True until first permission resolution finishes (admin: instant; others: after API/cache). */
+  /** True until login cache is applied (admin: instant). */
   const [loading, setLoading] = useState(true);
   const [effectiveMap, setEffectiveMap] = useState<Record<string, EffectivePermissionInfo>>({});
   const [scopesMap, setScopesMap] = useState<Record<string, string>>({});
   /** True once we have a trusted map (or confirmed admin) — prevents dashboard flash. */
   const [ready, setReady] = useState(false);
 
-  const loadUserData = useCallback(async (force = false) => {
+  /**
+   * Apply login-cached RBAC. Does NOT call the API on normal page mounts.
+   * `forceRefresh=true` only for explicit reload (e.g. after role change).
+   */
+  const loadUserData = useCallback(async (forceRefresh = false) => {
     try {
       setLoading(true);
-      if (force) setReady(false);
+      if (forceRefresh) setReady(false);
       if (typeof window !== 'undefined' && !localStorage.getItem('auth_token')) {
         try {
           const { hydrateAuthFromSession } = await import('./auth-session-hydrate');
@@ -126,31 +109,43 @@ export function usePermissions() {
         return;
       }
 
-      // Admins: no RBAC fetch needed
+      // Admins: full access — no RBAC map needed
       if (isAdminRole(parsedUser.role)) {
         setEffectiveMap({});
         setScopesMap({});
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem(EFFECTIVE_CACHE_KEY);
+        clearEffectivePermissionsCache();
+        setReady(true);
+        return;
+      }
+
+      // Explicit refresh (rare): hit API once and replace cache
+      if (forceRefresh) {
+        const next = await fetchAndCacheEffectivePermissions(parsedUser.id);
+        if (next) {
+          setEffectiveMap(next.permissionMap || {});
+          setScopesMap(next.scopes || {});
         }
         setReady(true);
         return;
       }
 
+      // Normal path: login cache only — no API
       const warm = readEffectiveCache(parsedUser.id);
-      if (warm && Object.keys(warm.permissionMap || {}).length > 0) {
+      if (warm) {
         setEffectiveMap(warm.permissionMap || {});
         setScopesMap(warm.scopes || {});
         setReady(true);
-        if (!force && isEffectiveCacheFresh(warm)) {
-          return;
-        }
+        return;
       }
 
-      const next = await fetchEffectivePermissionsShared(parsedUser.id, force);
-      if (next) {
-        setEffectiveMap(next.permissionMap || {});
-        setScopesMap(next.scopes || {});
+      // Cache missing (e.g. cleared) but still logged in — recover once, then stay on cache
+      const recovered = await fetchAndCacheEffectivePermissions(parsedUser.id);
+      if (recovered) {
+        setEffectiveMap(recovered.permissionMap || {});
+        setScopesMap(recovered.scopes || {});
+      } else {
+        setEffectiveMap({});
+        setScopesMap({});
       }
       setReady(true);
     } catch (error) {
@@ -165,9 +160,10 @@ export function usePermissions() {
     void loadUserData(false);
   }, [loadUserData]);
 
+  // After tenant hydrate: re-read cache written by prefetch (no second API)
   useEffect(() => {
     const onHydrated = () => {
-      void loadUserData(true);
+      void loadUserData(false);
     };
     window.addEventListener('auth-session-hydrated', onHydrated);
     return () => window.removeEventListener('auth-session-hydrated', onHydrated);
@@ -192,16 +188,30 @@ export function usePermissions() {
       fullKey = `${resourceOrPerm}.${action}`;
     }
 
-    // 1. Check modern effective permission map
-    const modernPerm = effectiveMap[fullKey];
-    if (modernPerm !== undefined) {
-      if (modernPerm.granted) {
-        if (requiredScope && modernPerm.scope && modernPerm.scope !== 'ALL' && modernPerm.scope !== requiredScope) {
-          return false;
+    // 1. Check modern effective permission map (inventory ↔ warehouse alias)
+    const keyCandidates =
+      fullKey.startsWith('warehouse.')
+        ? [fullKey, fullKey.replace(/^warehouse\./, 'inventory.')]
+        : fullKey.startsWith('inventory.')
+          ? [fullKey, fullKey.replace(/^inventory\./, 'warehouse.')]
+          : [fullKey];
+
+    for (const key of keyCandidates) {
+      const modernPerm = effectiveMap[key];
+      if (modernPerm !== undefined) {
+        if (modernPerm.granted) {
+          if (
+            requiredScope &&
+            modernPerm.scope &&
+            modernPerm.scope !== 'ALL' &&
+            modernPerm.scope !== requiredScope
+          ) {
+            return false;
+          }
+          return true;
         }
-        return true;
+        return false;
       }
-      return false;
     }
 
     // 2. Legacy UserPermission fallback
@@ -211,12 +221,14 @@ export function usePermissions() {
       const mod = parts[0];
       const res = parts[1].replace(/_/g, '-');
       const act = parts[2] || action || 'view';
+      const mods =
+        mod === 'warehouse' || mod === 'inventory' ? ['inventory', 'warehouse'] : [mod];
 
-      const candidatePages = [
-        `${mod}-${res}`,
-        res,
-        `${mod}-${mod}-${res}`,
-      ];
+      const candidatePages = mods.flatMap((m) => [
+        `${m}-${res}`,
+        `${m}-${m}-${res}`,
+      ]);
+      candidatePages.push(res);
 
       const perm = user.permissions?.find((p) =>
         candidatePages.includes(p.page.toLowerCase())
@@ -355,7 +367,8 @@ export function usePermissions() {
         return (
           hasModuleAccess('import') ||
           hasModuleAccess('purchases') ||
-          hasModuleAccess('warehouse')
+          hasModuleAccess('warehouse') ||
+          hasModuleAccess('inventory')
         );
       }
 
@@ -363,7 +376,8 @@ export function usePermissions() {
         return (
           hasModuleAccess('export') ||
           hasModuleAccess('sales') ||
-          hasModuleAccess('warehouse')
+          hasModuleAccess('warehouse') ||
+          hasModuleAccess('inventory')
         );
       }
 
@@ -372,7 +386,8 @@ export function usePermissions() {
           hasModuleAccess('trading') ||
           hasModuleAccess('sales') ||
           hasModuleAccess('purchases') ||
-          hasModuleAccess('warehouse')
+          hasModuleAccess('warehouse') ||
+          hasModuleAccess('inventory')
         );
       }
 
@@ -381,6 +396,11 @@ export function usePermissions() {
           hasModuleAccess('crm') ||
           hasModuleAccess('sales')
         );
+      }
+
+      // Dashboard tile "Inventory" ↔ RBAC module "inventory" (+ legacy warehouse)
+      if (key === 'inventory' || key === 'warehouse') {
+        return hasModuleAccess('inventory') || hasModuleAccess('warehouse');
       }
 
       return hasModuleAccess(key);
@@ -393,18 +413,35 @@ export function usePermissions() {
     if (!user) return false;
     if (admin) return true;
 
-    const modernKey = `${module.toLowerCase()}.${subPage.toLowerCase().replace(/-/g, '_')}.view`;
-    if (effectiveMap[modernKey] !== undefined) {
-      return effectiveMap[modernKey].granted;
+    const modules = moduleKeyCandidates(module);
+    const resources = resolveSubPageResources(module, subPage);
+
+    for (const mod of modules) {
+      for (const resource of resources) {
+        const modernKey = `${mod}.${resource}.view`;
+        if (effectiveMap[modernKey] !== undefined) {
+          return effectiveMap[modernKey].granted;
+        }
+      }
     }
 
-    const moduleLower = module.toLowerCase();
+    // If this module already uses modern RBAC keys, do not fall back to ambiguous
+    // legacy page names like bare "refunds" (would leak Sales Refunds into Purchases).
+    const hasModernModulePerms = Object.keys(effectiveMap).some((k) =>
+      modules.some((m) => k.startsWith(`${m}.`))
+    );
+    if (hasModernModulePerms) return false;
+
     const sub = subPage.toLowerCase().replace(/\s+/g, '-');
-    const candidates = new Set([
-      `${moduleLower}-${sub}`,
-      sub,
-      `${moduleLower}-${moduleLower}-${sub}`,
-    ]);
+    const candidates = new Set<string>();
+    for (const mod of modules) {
+      for (const resource of resources) {
+        const dashed = resource.replace(/_/g, '-');
+        candidates.add(`${mod}-${dashed}`);
+        candidates.add(`${mod}-${mod}-${dashed}`);
+      }
+      candidates.add(`${mod}-${sub}`);
+    }
 
     const permission = user.permissions?.find((p) =>
       candidates.has(p.page.toLowerCase())

@@ -60,23 +60,24 @@ import { useCompanyBusinessConfig } from '../../lib/company-business-config';
 function usePurchasesTopGroups(): ModuleTopNavGroup[] {
   const { hasSubPageAccess, isAdmin } = usePermissions();
   const { showInstallmentPurchaseUi } = useCompanyBusinessConfig();
+  // permission keys must match RBAC catalog (purchases.orders, purchases.grn, …)
   const purchasesPages = [
     { path: '/purchases/dashboard', label: 'Dashboard', permission: 'dashboard' },
-    { path: '/purchases/reports', label: 'Purchase Reports', permission: 'dashboard' },
+    { path: '/purchases/reports', label: 'Purchase Reports', permission: 'reports' },
     { path: '/purchases/products', label: 'Products', permission: 'products' },
     { path: '/purchases/requisitions', label: 'Requisitions', permission: 'requisitions' },
-    { path: '/purchases/purchaseorder', label: 'Purchase Orders', permission: 'purchase-orders' },
+    { path: '/purchases/purchaseorder', label: 'Purchase Orders', permission: 'orders' },
     { path: '/purchases/suppliers', label: 'Suppliers', permission: 'suppliers' },
-    { path: '/purchases/goodsRecieving', label: 'Goods Receiving', permission: 'goods-receiving' },
-    { path: '/purchases/invoices', label: 'Purchase Invoices', permission: 'purchase-invoices' },
+    { path: '/purchases/goodsRecieving', label: 'Goods Receiving', permission: 'grn' },
+    { path: '/purchases/invoices', label: 'Purchase Invoices', permission: 'invoices' },
     ...(showInstallmentPurchaseUi
-      ? [{ path: '/purchases/installments', label: 'Installments', permission: 'purchase-invoices' as const }]
+      ? [{ path: '/purchases/installments', label: 'Installments', permission: 'invoices' as const }]
       : []),
-    { path: '/purchases/payments', label: 'Purchase Payments', permission: 'purchase-payments' },
+    { path: '/purchases/payments', label: 'Purchase Payments', permission: 'payments' },
   ];
   const returnsRefundsPages = [
-    { path: '/purchases/returns', label: 'Purchase Returns', permission: 'purchase-returns' },
-    { path: '/purchases/credit-notes', label: 'Credit Notes', permission: 'purchase-returns' },
+    { path: '/purchases/returns', label: 'Purchase Returns', permission: 'returns' },
+    { path: '/purchases/credit-notes', label: 'Credit Notes', permission: 'returns' },
     { path: '/purchases/refunds', label: 'Refunds', permission: 'refunds' },
   ];
   const settingsPages = [
@@ -85,7 +86,7 @@ function usePurchasesTopGroups(): ModuleTopNavGroup[] {
       : []),
     { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
     { path: '/settings/currency', label: 'Currency', permission: 'currency' },
-    { path: '/settings/pdf-reports', label: 'PDF Reports', permission: 'settings' },
+    { path: '/settings/reports-layout?tab=purchase', label: 'Reports Layout', permission: 'settings' },
     { path: '/purchases/settings', label: 'Purchases Settings', permission: 'settings' },
   ];
   const allow = (permission: string) => isAdmin || hasSubPageAccess('purchases', permission);
@@ -119,34 +120,36 @@ function PurchasesSidebar() {
     }));
   };
 
-  const isActive = (path: string) =>
-    pathname === path || Boolean(pathname?.startsWith(path + '/'));
+  const isActive = (path: string) => {
+    const base = path.split('?')[0];
+    return pathname === base || Boolean(pathname?.startsWith(base + '/'));
+  };
 
-  // Permission mapping for purchases sub-pages
+  // Permission mapping — keys match RBAC catalog (purchases.orders, purchases.grn, …)
   const purchasesPages = [
     { path: '/purchases/dashboard', label: 'Dashboard', permission: 'dashboard' },
-    { path: '/purchases/reports', label: 'Purchase Reports', permission: 'dashboard' },
+    { path: '/purchases/reports', label: 'Purchase Reports', permission: 'reports' },
     { path: '/purchases/products', label: 'Products', permission: 'products' },
     { path: '/purchases/requisitions', label: 'Requisitions', permission: 'requisitions' },
-    { path: '/purchases/purchaseorder', label: 'Purchase Orders', permission: 'purchase-orders' },
+    { path: '/purchases/purchaseorder', label: 'Purchase Orders', permission: 'orders' },
     { path: '/purchases/suppliers', label: 'Suppliers', permission: 'suppliers' },
-    { path: '/purchases/goodsRecieving', label: 'Goods Receiving', permission: 'goods-receiving' },
-    { path: '/purchases/invoices', label: 'Purchase Invoices', permission: 'purchase-invoices' },
+    { path: '/purchases/goodsRecieving', label: 'Goods Receiving', permission: 'grn' },
+    { path: '/purchases/invoices', label: 'Purchase Invoices', permission: 'invoices' },
     ...(showInstallmentPurchaseUi
       ? [
           {
             path: '/purchases/installments',
             label: 'Installments',
-            permission: 'purchase-invoices' as const,
+            permission: 'invoices' as const,
           },
         ]
       : []),
-    { path: '/purchases/payments', label: 'Purchase Payments', permission: 'purchase-payments' },
+    { path: '/purchases/payments', label: 'Purchase Payments', permission: 'payments' },
   ];
 
   const returnsRefundsPages = [
-    { path: '/purchases/returns', label: 'Purchase Returns', permission: 'purchase-returns' },
-    { path: '/purchases/credit-notes', label: 'Credit Notes', permission: 'purchase-returns' },
+    { path: '/purchases/returns', label: 'Purchase Returns', permission: 'returns' },
+    { path: '/purchases/credit-notes', label: 'Credit Notes', permission: 'returns' },
     { path: '/purchases/refunds', label: 'Refunds', permission: 'refunds' },
   ];
 
@@ -156,7 +159,7 @@ function PurchasesSidebar() {
       : []),
     { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
     { path: '/settings/currency', label: 'Currency', permission: 'currency' },
-    { path: '/settings/pdf-reports', label: 'PDF Reports', permission: 'settings' },
+    { path: '/settings/reports-layout?tab=purchase', label: 'Reports Layout', permission: 'settings' },
     { path: '/purchases/settings', label: 'Purchases Settings', permission: 'settings' },
   ];
 
@@ -187,6 +190,7 @@ function PurchasesSidebar() {
         )}
 
         {/* Purchases Core */}
+        {filteredPurchasesPages.length > 0 && (
         <div>
           {!collapsed && (
             <button
@@ -203,19 +207,19 @@ function PurchasesSidebar() {
               <ChevronDown className={`w-4 h-4 text-white/40 transition-transform sidebar-expanded-only ${expandedSections.purchasesCore ? 'rotate-180' : ''}`} />
             </button>
           )}
-          {(collapsed || expandedSections.purchasesCore) && filteredPurchasesPages.length > 0 && (
+          {(collapsed || expandedSections.purchasesCore) && (
             <div className="ml-6 mt-1 space-y-1">
               {filteredPurchasesPages.map((page) => {
                 const iconMap: Record<string, React.ReactNode> = {
-                  'dashboard': <Home className="w-4 h-4" />,
-                  'products': <Package className="w-4 h-4" />,
-                  'requisitions': <ClipboardList className="w-4 h-4" />,
-                  'purchase-orders': <ShoppingCart className="w-4 h-4" />,
-                  'suppliers': <Users className="w-4 h-4" />,
-                  'quotations': <FileText className="w-4 h-4" />,
-                  'goods-receiving': <PackageCheck className="w-4 h-4" />,
-                  'purchase-invoices': <Receipt className="w-4 h-4" />,
-                  'purchase-payments': <ArrowLeftRight className="w-4 h-4" />,
+                  dashboard: <Home className="w-4 h-4" />,
+                  reports: <FileText className="w-4 h-4" />,
+                  products: <Package className="w-4 h-4" />,
+                  requisitions: <ClipboardList className="w-4 h-4" />,
+                  orders: <ShoppingCart className="w-4 h-4" />,
+                  suppliers: <Users className="w-4 h-4" />,
+                  grn: <PackageCheck className="w-4 h-4" />,
+                  invoices: <Receipt className="w-4 h-4" />,
+                  payments: <ArrowLeftRight className="w-4 h-4" />,
                 };
                 const icon = page.path.includes('/installments')
                   ? <CalendarClock className="w-4 h-4" />
@@ -241,8 +245,10 @@ function PurchasesSidebar() {
             </div>
           )}
         </div>
+        )}
 
         {/* Returns & Refunds */}
+        {filteredReturnsRefundsPages.length > 0 && (
         <div>
           {!collapsed && (
             <button
@@ -259,14 +265,14 @@ function PurchasesSidebar() {
               <ChevronDown className={`w-4 h-4 text-white/40 transition-transform sidebar-expanded-only ${expandedSections.returnsRefunds ? 'rotate-180' : ''}`} />
             </button>
           )}
-          {(collapsed || expandedSections.returnsRefunds) && filteredReturnsRefundsPages.length > 0 && (
+          {(collapsed || expandedSections.returnsRefunds) && (
             <div className="ml-6 mt-1 space-y-1">
               {filteredReturnsRefundsPages.map((page) => {
                 const iconMap: Record<string, React.ReactNode> = {
-                  'purchase-returns': page.path.includes('credit-notes')
+                  returns: page.path.includes('credit-notes')
                     ? <FileText className="w-4 h-4" />
                     : <Undo2 className="w-4 h-4" />,
-                  'refunds': <DollarSign className="w-4 h-4" />,
+                  refunds: <DollarSign className="w-4 h-4" />,
                 };
                 
                 return (
@@ -287,8 +293,10 @@ function PurchasesSidebar() {
             </div>
           )}
         </div>
+        )}
 
         {/* Settings */}
+        {filteredSettingsPages.length > 0 && (
         <div>
           {!collapsed && (
             <button
@@ -305,15 +313,15 @@ function PurchasesSidebar() {
               <ChevronDown className={`w-4 h-4 text-white/40 transition-transform sidebar-expanded-only ${expandedSections.settings ? 'rotate-180' : ''}`} />
             </button>
           )}
-          {(collapsed || expandedSections.settings) && filteredSettingsPages.length > 0 && (
+          {(collapsed || expandedSections.settings) && (
             <div className="ml-6 mt-1 space-y-1">
               {filteredSettingsPages.map((page) => {
                 const iconMap: Record<string, React.ReactNode> = {
-                  'currency': <DollarSign className="w-4 h-4" />,
-                  'settings': <Settings className="w-4 h-4" />,
+                  currency: <DollarSign className="w-4 h-4" />,
+                  settings: <Settings className="w-4 h-4" />,
                   '*': <CreditCard className="w-4 h-4" />,
                 };
-                const isPdf = page.path.includes('pdf-reports');
+                const isPdf = page.path.includes('reports-layout');
                 const isTax = page.path === '/tax';
 
                 return (
@@ -334,6 +342,7 @@ function PurchasesSidebar() {
             </div>
           )}
         </div>
+        )}
 
         <div className="my-4 border-t border-white/10" />
 
@@ -365,7 +374,7 @@ function PurchasesSidebar() {
           </Link>
         )}
 
-        {isAdmin || hasModuleAccess('warehouse') && (
+        {(isAdmin || hasModuleAccess('warehouse') || hasModuleAccess('inventory')) && (
           <Link
             href={moduleEntryHref('/warehouse/dashboard')}
             title="Inventory"
@@ -377,7 +386,7 @@ function PurchasesSidebar() {
           </Link>
         )}
 
-        {isAdmin || hasModuleAccess('accounting') && (
+        {(isAdmin || hasModuleAccess('accounting')) && (
           <Link
             href={moduleEntryHref('/accounting/dashboard')}
             title="Accounting"
@@ -389,7 +398,7 @@ function PurchasesSidebar() {
           </Link>
         )}
 
-        {isAdmin || hasModuleAccess('sales') && (
+        {(isAdmin || hasModuleAccess('sales')) && (
           <Link
             href={moduleEntryHref('/sales/dashboard')}
             title="Sales"

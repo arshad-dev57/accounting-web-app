@@ -14,9 +14,18 @@ import {
   Settings, Loader2, ChevronLeft, ChevronRight, Barcode,
   Camera, Download, Printer, CheckCircle, XCircle, ZoomIn,
   Thermometer, Package2, ShoppingCart, RotateCcw, Star,
-  Globe, AlertTriangle, Archive, Boxes, QrCode, RefreshCw, ArrowLeft
+  Globe, AlertTriangle, Archive, Boxes, QrCode, RefreshCw, ArrowLeft,
+  BookOpen, ExternalLink
 } from 'lucide-react';
 import { productService, Product, getProductId } from '../../api/product/route';
+import { stockService, type StockMovement } from '../../api/stock/routes';
+import {
+  movementDirection,
+  movementDocumentHref,
+  movementParticulars,
+  movementQty,
+  movementTypeLabel,
+} from '@/lib/stock-ledger-helpers';
 import { categoryService, Category } from '../../api/category/route';
 import { type Supplier } from '../../api/supplier/route';
 import { settingService } from '../../api/settings/route';
@@ -363,20 +372,55 @@ function ProductDetail({
   backHref?: string;
 }) {
   const { formatAmount } = useCurrency();
+  const { locationIdForApi } = useLocation();
   const [activeTab, setActiveTab] = useState('overview');
+  const [ledgerRows, setLedgerRows] = useState<StockMovement[]>([]);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState('');
   const dimensionText = formatProductDimensions(product);
   const weightText = formatProductWeight(product);
   const volumeInfo = formatProductVolume(product);
+  const productKey = getProductId(product) || '';
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: Info },
     { id: 'pricing', label: 'Pricing & Stock', icon: DollarSign },
+    { id: 'ledger', label: 'Stock Ledger', icon: BookOpen },
     { id: 'warehouse', label: 'Warehouse', icon: MapPin },
     { id: 'physical', label: 'Physical', icon: Ruler },
     { id: 'batch', label: 'Batch & Expiry', icon: Clock },
     { id: 'shipping', label: 'Shipping', icon: Truck },
     { id: 'barcode', label: 'Barcode / QR', icon: QrCode },
   ];
+
+  useEffect(() => {
+    if (activeTab !== 'ledger' || !productKey) return;
+    let cancelled = false;
+    async function load() {
+      setLedgerLoading(true);
+      setLedgerError('');
+      try {
+        const res = await stockService.getProductHistory(productKey, {
+          page: 1,
+          limit: 100,
+          locationId: locationIdForApi || undefined,
+          order: 'desc',
+        });
+        if (!cancelled) setLedgerRows(res.data || []);
+      } catch (err: any) {
+        if (!cancelled) {
+          setLedgerRows([]);
+          setLedgerError(err?.message || 'Failed to load stock ledger');
+        }
+      } finally {
+        if (!cancelled) setLedgerLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, productKey, locationIdForApi]);
 
   const stockStatus =
     product.currentStock === 0
@@ -433,7 +477,7 @@ function ProductDetail({
             {backControl}
             <ProductThumb product={product} size={56} />
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Product detail</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Item</p>
               <h1 className="text-xl font-bold text-gray-900">{product.name}</h1>
               <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <span className="font-mono text-xs font-bold text-[#014582] bg-[#014582]/10 px-2 py-0.5 rounded">{product.sku}</span>
@@ -446,6 +490,12 @@ function ProductDetail({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              href={`/warehouse/stock-ledger?productId=${encodeURIComponent(productKey)}`}
+              className="flex items-center gap-1.5 px-3 py-2 border border-[#014582]/30 text-[#014582] text-sm font-semibold rounded-lg hover:bg-[#014582]/5 transition-all"
+            >
+              <BookOpen className="w-3.5 h-3.5" /> Stock Ledger
+            </Link>
             <button onClick={onEdit} className="flex items-center gap-1.5 px-4 py-2 bg-[#014582] text-white text-sm font-semibold rounded-lg hover:bg-[#01366a] transition-all">
               <Edit className="w-3.5 h-3.5" /> Edit
             </button>
@@ -586,6 +636,15 @@ function ProductDetail({
                 <DetailRow label="Maximum Stock" value={product.maximumStock ? `${Number(product.maximumStock).toLocaleString()} ${product.stockUnit || ''}` : undefined} />
                 <DetailRow label="Reorder Point" value={product.reorderPoint} />
                 <DetailRow label="Lead Time" value={product.leadTime ? `${product.leadTime} days` : undefined} />
+                <div className="mt-4">
+                  <Link
+                    href={`/warehouse/stock-ledger?productId=${encodeURIComponent(productKey)}`}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#014582] hover:underline"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    View full stock ledger (purchases, sales, transfers)
+                  </Link>
+                </div>
                 {product.maximumStock && product.currentStock !== undefined && (
                   <div className="mt-4">
                     <div className="flex justify-between text-xs text-gray-500 mb-1">
@@ -607,6 +666,105 @@ function ProductDetail({
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* ── STOCK LEDGER (item transactions) ── */}
+          {activeTab === 'ledger' && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-bold text-gray-800">Item stock transactions</h4>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Purchases, sales deliveries, transfers, adjustments, and write-offs against this item.
+                  </p>
+                </div>
+                <Link
+                  href={`/warehouse/stock-ledger?productId=${encodeURIComponent(productKey)}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#014582] text-white text-sm font-semibold rounded-lg hover:bg-[#01366a]"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  Open full Stock Ledger
+                </Link>
+              </div>
+
+              {ledgerLoading ? (
+                <div className="py-12 flex justify-center">
+                  <Loader2 className="w-7 h-7 animate-spin text-[#014582]" />
+                </div>
+              ) : ledgerError ? (
+                <p className="text-sm text-red-600 py-6 text-center">{ledgerError}</p>
+              ) : ledgerRows.length === 0 ? (
+                <p className="text-sm text-gray-400 py-10 text-center">
+                  No stock transactions recorded for this item yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto border border-gray-100 rounded-xl">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
+                      <tr>
+                        <th className="px-3 py-2.5">Date</th>
+                        <th className="px-3 py-2.5">Transaction</th>
+                        <th className="px-3 py-2.5">Reference</th>
+                        <th className="px-3 py-2.5">Particulars</th>
+                        <th className="px-3 py-2.5 text-right">In</th>
+                        <th className="px-3 py-2.5 text-right">Out</th>
+                        <th className="px-3 py-2.5 text-right">Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {ledgerRows.map((m) => {
+                        const dir = movementDirection(m);
+                        const qty = movementQty(m);
+                        const href = movementDocumentHref(m);
+                        const when = m.movementDate || m.createdAt || '';
+                        const dateText = when
+                          ? new Date(when).toLocaleDateString('en-GB', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : '—';
+                        return (
+                          <tr key={m.id || m._id || `${when}-${m.reference}`} className="hover:bg-gray-50/80">
+                            <td className="px-3 py-2.5 whitespace-nowrap text-gray-700">{dateText}</td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <span className="inline-flex px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
+                                {movementTypeLabel(m)}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              {href && m.reference ? (
+                                <Link
+                                  href={href}
+                                  className="inline-flex items-center gap-1 text-[#014582] hover:underline font-medium"
+                                >
+                                  {m.reference}
+                                  <ExternalLink className="w-3 h-3" />
+                                </Link>
+                              ) : (
+                                m.reference || '—'
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-gray-600 max-w-[220px] truncate" title={movementParticulars(m)}>
+                              {movementParticulars(m)}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums font-medium text-emerald-700">
+                              {dir === 'in' ? qty.toLocaleString() : '—'}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums font-medium text-red-600">
+                              {dir === 'out' ? qty.toLocaleString() : '—'}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-gray-900">
+                              {Number(m.newStock ?? 0).toLocaleString()}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
@@ -1095,6 +1253,16 @@ function ProductList({
                         <button onClick={() => onViewClick(product)} className="p-1.5 text-gray-400 hover:text-[#014582] hover:bg-[#014582]/10 rounded-lg transition-all" title="View Detail">
                           <Eye className="w-3.5 h-3.5 md:w-4 md:h-4" />
                         </button>
+                        {getProductId(product) ? (
+                          <Link
+                            href={`/warehouse/stock-ledger?productId=${encodeURIComponent(getProductId(product)!)}`}
+                            className="p-1.5 text-gray-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-all"
+                            title="Stock Ledger"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <BookOpen className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                          </Link>
+                        ) : null}
                         <button onClick={() => onEditClick(product)} className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all" title="Edit">
                           <Edit className="w-3.5 h-3.5 md:w-4 md:h-4" />
                         </button>

@@ -14,6 +14,7 @@ export default function TaxRatesPage() {
   const [rates, setRates] = useState<any[]>([]);
   const [rules, setRules] = useState<any[]>([]);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [typeForm, setTypeForm] = useState({ code: '', name: '', isCompound: false });
   const [jurForm, setJurForm] = useState({ code: '', name: '', level: 'Country', countryCode: '', parentId: '' });
   const [rateForm, setRateForm] = useState({ jurisdictionId: '', taxTypeId: '', rate: 0, isDefault: false, effectiveFrom: new Date().toISOString().slice(0, 10) });
@@ -38,13 +39,28 @@ export default function TaxRatesPage() {
 
   useEffect(() => { load(); }, []);
 
+  const run = async (fn: () => Promise<unknown>) => {
+    setSaving(true);
+    setError('');
+    try {
+      await fn();
+      await load();
+    } catch (e: any) {
+      setError(e.message || 'Request failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Types, rates & rules</h1>
-        <p className="text-sm text-gray-500 mt-1">These rates drive POS, sales invoices, purchase bills and inventory tax — not hardcoded percentages.</p>
+        <p className="text-sm text-gray-500 mt-1">
+          Configure statutory rates used by sales and purchase invoices. Product line tax % on documents uses these rates when selected; the Tax Compliance ledger records postings after documents are saved.
+        </p>
       </div>
-      {error && <div className="text-sm text-red-600">{error}</div>}
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</div>}
 
       <div className="flex gap-1 border-b border-gray-200">
         {(['rates', 'types', 'jurisdictions', 'rules'] as Tab[]).map((t) => (
@@ -60,7 +76,16 @@ export default function TaxRatesPage() {
             <input placeholder="Code (VAT_STD)" value={typeForm.code} onChange={(e) => setTypeForm({ ...typeForm, code: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
             <input placeholder="Name" value={typeForm.name} onChange={(e) => setTypeForm({ ...typeForm, name: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={typeForm.isCompound} onChange={(e) => setTypeForm({ ...typeForm, isCompound: e.target.checked })} /> Compound (tax on tax)</label>
-            <button className="bg-[#014582] text-white rounded-lg text-sm font-semibold" onClick={async () => { await taxService.createType(typeForm); setTypeForm({ code: '', name: '', isCompound: false }); load(); }}>Add type</button>
+            <button
+              disabled={saving || !typeForm.code || !typeForm.name}
+              className="bg-[#014582] text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+              onClick={() => run(async () => {
+                await taxService.createType(typeForm);
+                setTypeForm({ code: '', name: '', isCompound: false });
+              })}
+            >
+              Add type
+            </button>
           </div>
           <Table headers={['Code', 'Name', 'Compound', 'Status']}>
             {types.map((t) => (
@@ -84,7 +109,16 @@ export default function TaxRatesPage() {
               <option>Country</option><option>State</option><option>County</option><option>City</option><option>SpecialZone</option>
             </select>
             <input placeholder="ISO country" value={jurForm.countryCode} onChange={(e) => setJurForm({ ...jurForm, countryCode: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <button className="bg-[#014582] text-white rounded-lg text-sm font-semibold" onClick={async () => { await taxService.createJurisdiction(jurForm); setJurForm({ code: '', name: '', level: 'Country', countryCode: '', parentId: '' }); load(); }}>Add</button>
+            <button
+              disabled={saving || !jurForm.code || !jurForm.name || !jurForm.countryCode}
+              className="bg-[#014582] text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+              onClick={() => run(async () => {
+                await taxService.createJurisdiction(jurForm);
+                setJurForm({ code: '', name: '', level: 'Country', countryCode: '', parentId: '' });
+              })}
+            >
+              Add
+            </button>
           </div>
           <Table headers={['Code', 'Name', 'Level', 'Country', 'Default']}>
             {jurisdictions.map((j) => (
@@ -113,7 +147,16 @@ export default function TaxRatesPage() {
             </select>
             <input type="number" step="0.01" placeholder="Rate %" value={rateForm.rate} onChange={(e) => setRateForm({ ...rateForm, rate: parseFloat(e.target.value) || 0 })} className="border rounded-lg px-3 py-2 text-sm" />
             <input type="date" value={rateForm.effectiveFrom} onChange={(e) => setRateForm({ ...rateForm, effectiveFrom: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <button className="bg-[#014582] text-white rounded-lg text-sm font-semibold" onClick={async () => { await taxService.createRate(rateForm); load(); }}>Add rate</button>
+            <button
+              disabled={saving || !rateForm.jurisdictionId || !rateForm.taxTypeId}
+              className="bg-[#014582] text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+              onClick={() => run(async () => {
+                await taxService.createRate(rateForm);
+                setRateForm({ jurisdictionId: '', taxTypeId: '', rate: 0, isDefault: false, effectiveFrom: new Date().toISOString().slice(0, 10) });
+              })}
+            >
+              Add rate
+            </button>
           </div>
           <Table headers={['Type', 'Jurisdiction', 'Rate', 'Default', 'From']}>
             {rates.map((r) => (
@@ -122,7 +165,11 @@ export default function TaxRatesPage() {
                 <td className="px-4 py-2">{r.jurisdiction?.name}</td>
                 <td className="px-4 py-2 font-semibold">{r.rate}%</td>
                 <td className="px-4 py-2">
-                  <button className="text-[#014582] text-xs font-semibold" onClick={async () => { await taxService.updateRate(r.id, { isDefault: true }); load(); }}>
+                  <button
+                    disabled={saving}
+                    className="text-[#014582] text-xs font-semibold disabled:opacity-50"
+                    onClick={() => run(() => taxService.updateRate(r.id, { isDefault: true }))}
+                  >
                     {r.isDefault ? 'Default' : 'Make default'}
                   </button>
                 </td>
@@ -135,7 +182,7 @@ export default function TaxRatesPage() {
 
       {tab === 'rules' && (
         <Panel title="Product / category rules">
-          <p className="text-sm text-gray-500 mb-4">Leave product blank for a general rule. Higher priority wins.</p>
+          <p className="text-sm text-gray-500 mb-4">Leave product blank for a general rule. Higher priority wins. Rules feed the tax ledger and calculate API — invoice lines still use the rate selected on each document line.</p>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
             <input placeholder="Rule name" value={ruleForm.name} onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
             <select value={ruleForm.taxRateId} onChange={(e) => setRuleForm({ ...ruleForm, taxRateId: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
@@ -146,7 +193,16 @@ export default function TaxRatesPage() {
               <option value="exclusive">Exclusive</option>
               <option value="inclusive">Inclusive</option>
             </select>
-            <button className="bg-[#014582] text-white rounded-lg text-sm font-semibold" onClick={async () => { await taxService.createRule(ruleForm); load(); }}>Add rule</button>
+            <button
+              disabled={saving || !ruleForm.name || !ruleForm.taxRateId}
+              className="bg-[#014582] text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+              onClick={() => run(async () => {
+                await taxService.createRule(ruleForm);
+                setRuleForm({ name: '', taxRateId: '', pricingModel: 'exclusive', priority: 0 });
+              })}
+            >
+              Add rule
+            </button>
           </div>
           <Table headers={['Name', 'Rate', 'Pricing', 'Priority']}>
             {rules.map((r) => (

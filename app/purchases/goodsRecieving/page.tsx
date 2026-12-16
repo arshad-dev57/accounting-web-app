@@ -2,8 +2,9 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Package, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -40,14 +41,15 @@ interface WizardState {
 }
 
 
-export default function GoodsReceivingPage() {
+function GoodsReceivingPageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const { selectedLocationId } = useLocationOptional();
   const [grns, setGrns] = useState<GoodsReceivingModel[]>([]);
   const [filteredGrns, setFilteredGrns] = useState<GoodsReceivingModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [fromDate, setFromDate] = useState<string>('');
@@ -1766,4 +1768,12 @@ function ConfirmationModal({
   );
 }
 
-export { GoodsReceivingPage };
+export function GoodsReceivingPage() {
+  return (
+    <Suspense fallback={null}>
+      <GoodsReceivingPageInner />
+    </Suspense>
+  );
+}
+
+export default GoodsReceivingPage;

@@ -90,7 +90,7 @@ export const cashFlowService = {
   },
 
   // ─── Export to PDF ──────────────────────────────────────────
-  exportToPdf: async (data: CashFlowData, formatCurrency: (amount: number) => string, period: string): Promise<void> => {
+  buildStandardPdf: async (data: CashFlowData, formatCurrency: (amount: number) => string, period: string) => {
     try {
       const autoTable = (await import('jspdf-autotable')).default;
       const { createBrandedReport } = await import('../../../lib/pdf-branding');
@@ -107,7 +107,7 @@ export const cashFlowService = {
       let y = startY;
       doc.setFontSize(10);
       doc.setTextColor('#666666');
-      doc.text(`Period: ${data.periodText}`, pageWidth / 2, y, { align: 'center' });
+      doc.text(`Period: ${data.periodText || period}`, pageWidth / 2, y, { align: 'center' });
       y += 8;
 
       doc.setFontSize(11);
@@ -226,13 +226,17 @@ export const cashFlowService = {
         margin: { left: margin, right: margin },
       });
 
-      finalize({
-        filename: `cash_flow_${new Date().toISOString().split('T')[0]}.pdf`,
-      });
+      finalize({});
+      return doc;
     } catch (error) {
       console.error('Export PDF error:', error);
       throw new Error('Failed to export PDF');
     }
+  },
+
+  exportToPdf: async (data: CashFlowData, formatCurrency: (amount: number) => string, period: string): Promise<void> => {
+    const doc = await cashFlowService.buildStandardPdf(data, formatCurrency, period);
+    doc.save(`cash_flow_${new Date().toISOString().split('T')[0]}.pdf`);
   },
 
   // ─── Export to Excel ──────────────────────────────────────────

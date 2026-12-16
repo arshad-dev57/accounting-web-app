@@ -350,7 +350,7 @@ export default function ProfitLossPage() {
             title="Print Profit & Loss" aria-label="Print Profit & Loss">
             <Printer className="w-4 h-4 text-[#014582]" />
           </button>
-          <Link href="/settings/balance-sheet-layout" className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50"
+          <Link href="/settings/reports-layout?tab=financial" className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50"
             title="Financial report layouts" aria-label="Financial report layouts">
             <Settings className="w-4 h-4 text-gray-500" />
           </Link>

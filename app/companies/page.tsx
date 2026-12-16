@@ -126,12 +126,15 @@ export default function CompaniesPage() {
     setFormError('');
     setActionMessage('');
     try {
-      const created = await companyCtx.createCompany(form);
+      const { company: created, navigated } = await companyCtx.createCompany(form);
       setCreateOpen(false);
       setForm(EMPTY_FORM);
       setSelectedId(created.id);
       setActionMessage(`Company "${created.name}" created and set as active.`);
-      setTimeout(() => window.location.reload(), 400);
+      // Don't reload after cross-subdomain navigation — it cancels the URL change.
+      if (!navigated) {
+        setTimeout(() => window.location.reload(), 400);
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to create company');
       setSaving(false);
@@ -144,7 +147,11 @@ export default function CompaniesPage() {
     setSwitching(true);
     setActionMessage('');
     try {
-      await companyCtx.setActiveCompanyId(company.id);
+      const navigated = await companyCtx.setActiveCompanyId(company.id);
+      if (navigated) {
+        setActionMessage(`Switched to "${company.name}". Opening company URL…`);
+        return;
+      }
       setActionMessage(`Switched to "${company.name}". Reloading…`);
       setTimeout(() => window.location.reload(), 300);
     } catch (err) {

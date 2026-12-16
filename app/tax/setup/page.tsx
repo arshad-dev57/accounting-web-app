@@ -37,7 +37,7 @@ export default function TaxSetupPage() {
     setSaving(true); setError(''); setMessage('');
     try {
       await taxService.setupCountry({ countryCode, taxRegistrationNumber: reg, replaceExisting });
-      setMessage('Country tax pack applied. Rates are now live across POS, sales, purchases and accounting.');
+      setMessage('Country tax pack applied. Rates are available for sales and purchase invoices.');
       load();
     } catch (e: any) {
       setError(e.message);

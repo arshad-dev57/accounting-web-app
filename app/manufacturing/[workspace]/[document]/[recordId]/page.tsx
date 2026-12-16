@@ -6,11 +6,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Check, Clock, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, Clock, Printer, Save, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { HRActionButton, HRCard, HRPage, HRStatusBadge, HRWorkflowNotice } from '@/hr/ui';
 import { HrDocumentFields, errorsByField, useFetchFrom, useFormValues } from '@/hr/components/hr-document-form';
 import { DocWorkspaceProvider } from '@/lib/doc-workspace-context';
+import { jobCardPrintSpec, workOrderPrintSpec } from '@/lib/pdf-manufacturing-document';
+import { PDFService } from '@/lib/pdf-service';
 import { isRequired, isVisible } from '@/lib/hr-field-conditions';
 import {
   MfgApiError,
@@ -27,7 +29,16 @@ const NEW_RECORD = 'new';
 // here would rebuild `reset` on every render and re-trigger the effect below.
 const EMPTY_DESCRIPTOR = { fields: [], resource: '' } as unknown as MfgDescriptor;
 
+/** Provider must wrap hooks that call useDocWorkspace (fetch_from link details). */
 export default function MfgDocumentFormPage() {
+  return (
+    <DocWorkspaceProvider service={mfgWorkspaceService}>
+      <MfgDocumentFormInner />
+    </DocWorkspaceProvider>
+  );
+}
+
+function MfgDocumentFormInner() {
   const params = useParams<{ workspace: string; document: string; recordId: string }>();
   const router = useRouter();
   const workspaceSlug = params?.workspace || '';
@@ -86,7 +97,7 @@ export default function MfgDocumentFormPage() {
   }, [isNew, descriptor, options, setValue]);
 
   // Work Order: when Item changes, reload BOM + Routing options for that product
-  // and auto-pick recipe / routing / warehouses.
+  // and auto-pick recipe / routing / warehouses / Qty To Manufacture (from BOM qty).
   useEffect(() => {
     if (resource !== 'work-order' || !descriptor) return;
     const productId = String(values.productId || '');
@@ -105,30 +116,41 @@ export default function MfgDocumentFormPage() {
           bom: boms,
           routing: routings
         }));
+        type BomOpt = MfgLinkOption & {
+          status?: string;
+          routingId?: string;
+          quantity?: number;
+          isDefault?: boolean;
+        };
+        const bomOpts = boms as BomOpt[];
         const activeBom =
-          boms.find((o) => String((o as { status?: string }).status || '') === 'Active') || boms[0];
+          bomOpts.find((o) => o.isDefault && String(o.status || '') === 'Active') ||
+          bomOpts.find((o) => String(o.status || '') === 'Active') ||
+          bomOpts.find((o) => o.isDefault) ||
+          bomOpts[0];
         const activeRouting =
           routings.find((o) => String((o as { status?: string }).status || '') === 'Active') ||
           routings[0];
-        if (activeBom && !values.bomId) setValue('bomId', activeBom.id);
-        if (activeRouting && !values.routingId) setValue('routingId', activeRouting.id);
-        // If BOM carries a routing, prefer that
-        const bomRouting = (activeBom as { routingId?: string } | undefined)?.routingId;
-        if (bomRouting && !values.routingId) setValue('routingId', bomRouting);
+        // On item change always bind the matching BOM / routing (new docs).
+        if (activeBom && (isNew || !values.bomId)) setValue('bomId', activeBom.id);
+        if (activeRouting && (isNew || !values.routingId)) setValue('routingId', activeRouting.id);
+        const bomRouting = activeBom?.routingId;
+        if (bomRouting && (isNew || !values.routingId)) setValue('routingId', bomRouting);
 
-        const bomDefaults = (defaults as {
-          bom?: {
-            defaultSourceWarehouse?: string;
-            defaultTargetWarehouse?: string;
-            routingId?: string;
-          };
-        } | null)?.bom;
-        if (bomDefaults?.routingId && !values.routingId) setValue('routingId', bomDefaults.routingId);
+        const bomDefaults = defaults?.bom;
+        if (bomDefaults?.routingId && (isNew || !values.routingId)) {
+          setValue('routingId', bomDefaults.routingId);
+        }
         if (bomDefaults?.defaultSourceWarehouse && !values.sourceWarehouseId) {
           setValue('sourceWarehouseId', bomDefaults.defaultSourceWarehouse);
         }
         if (bomDefaults?.defaultTargetWarehouse && !values.finishedGoodsWarehouseId) {
           setValue('finishedGoodsWarehouseId', bomDefaults.defaultTargetWarehouse);
+        }
+        // Qty To Manufacture ← BOM output quantity (same as BOM form "Quantity")
+        const bomQty = Number(activeBom?.quantity ?? bomDefaults?.quantity ?? 0);
+        if (isNew && bomQty > 0) {
+          setValue('plannedQuantity', bomQty);
         }
         // Fall back to first warehouse option when BOM has no defaults
         const warehouses = options.warehouse || [];
@@ -144,7 +166,133 @@ export default function MfgDocumentFormPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to product pick
-  }, [resource, descriptor, values.productId, setValue]);
+  }, [resource, descriptor, values.productId, setValue, isNew]);
+
+  // Work Order: if user switches BOM, refresh Qty To Manufacture from that BOM's quantity.
+  useEffect(() => {
+    if (resource !== 'work-order' || !isNew) return;
+    const bomId = String(values.bomId || '');
+    if (!bomId) return;
+    const match = (options.bom || []).find((o) => o.id === bomId) as
+      | (MfgLinkOption & { quantity?: number })
+      | undefined;
+    const bomQty = Number(match?.quantity ?? 0);
+    if (bomQty > 0) setValue('plannedQuantity', bomQty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- react to BOM pick only
+  }, [resource, isNew, values.bomId, options.bom, setValue]);
+
+  // Job Card: Work Order pick → Operation list, BOM raw materials, QI template.
+  useEffect(() => {
+    if (resource !== 'job-card' || !descriptor) return;
+    const workOrderId = String(values.productionOrderId || '');
+    if (!workOrderId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const qty = Number(values.plannedQuantity || 0) || undefined;
+        const defaults = await mfgWorkspaceService.jobCardDefaults(workOrderId, qty);
+        if (cancelled) return;
+        const opNames = (defaults.operations || []).map((o) => o.name).filter(Boolean);
+        const currentOp = String(values.operationName || '').trim();
+        const selectOps = [
+          ...new Set(
+            [...(opNames.length ? opNames : ['Manufacture']), currentOp].filter(Boolean)
+          )
+        ];
+        setDescriptor((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            fields: prev.fields.map((field) =>
+              field.n === 'operationName'
+                ? {
+                    ...field,
+                    t: 'select',
+                    o: selectOps,
+                    hint: defaults.operations?.length
+                      ? 'From Work Order routing / BOM operations'
+                      : 'No routing on this Work Order — using Manufacture'
+                  }
+                : field.n === 'qualityInspectionTemplate'
+                  ? {
+                      ...field,
+                      hint:
+                        defaults.qualityInspectionHint ||
+                        field.hint ||
+                        undefined
+                    }
+                  : field
+            )
+          };
+        });
+        if (isNew && !values.operationName) {
+          setValue('operationName', defaults.defaultOperation || selectOps[0] || 'Manufacture');
+        }
+        if (defaults.defaultWorkCenterId && (isNew || !values.workCenterId)) {
+          setValue('workCenterId', defaults.defaultWorkCenterId);
+        }
+        if (defaults.plannedQuantity != null && (isNew || !Number(values.plannedQuantity))) {
+          setValue('plannedQuantity', defaults.plannedQuantity);
+        }
+        if (defaults.stockUom) setValue('stockUom', defaults.stockUom);
+        if (defaults.sourceWarehouseId && !values.sourceWarehouse) {
+          setValue('sourceWarehouse', defaults.sourceWarehouseId);
+        }
+        if (defaults.wipWarehouseId && !values.wipWarehouse) {
+          setValue('wipWarehouse', defaults.wipWarehouseId);
+        }
+        if (defaults.finishedGoodsWarehouseId && !values.targetWarehouse) {
+          setValue('targetWarehouse', defaults.finishedGoodsWarehouseId);
+        }
+        if (defaults.bomId) setValue('bomNo', defaults.bomId);
+        if (defaults.productId) {
+          setValue('finishedGood', defaults.productId);
+          setValue('productionItem', defaults.productId);
+        }
+        if (defaults.productName) setValue('itemName', defaults.productName);
+        setValue('salesOrderReference', defaults.salesOrderReference || '');
+        // Raw materials always refresh from BOM/reservations on WO change (create form)
+        if (isNew) {
+          setValue('items', defaults.items || []);
+          setValue('qualityInspectionTemplate', defaults.qualityInspectionTemplate || '');
+        } else if (!Array.isArray(values.items) || (values.items as unknown[]).length === 0) {
+          setValue('items', defaults.items || []);
+        }
+        if (defaults.defaultOperation && defaults.operations?.[0]?.timeRequired) {
+          setValue('timeRequired', defaults.operations[0].timeRequired);
+        }
+      } catch {
+        /* keep prior form values */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- react to Work Order pick
+  }, [resource, descriptor?.resource, values.productionOrderId, isNew, setValue]);
+
+  // Job Card: when Operation changes, bind workstation from routing op defaults.
+  useEffect(() => {
+    if (resource !== 'job-card' || !isNew) return;
+    const opName = String(values.operationName || '');
+    const workOrderId = String(values.productionOrderId || '');
+    if (!opName || !workOrderId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const defaults = await mfgWorkspaceService.jobCardDefaults(workOrderId);
+        if (cancelled) return;
+        const match = (defaults.operations || []).find((o) => o.name === opName);
+        if (match?.workCenterId) setValue('workCenterId', match.workCenterId);
+        if (match?.timeRequired != null) setValue('timeRequired', match.timeRequired);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [resource, isNew, values.operationName, values.productionOrderId, setValue]);
 
   // Department defaults Parent Department to the root "All Departments" group.
   useEffect(() => {
@@ -166,8 +314,12 @@ export default function MfgDocumentFormPage() {
     if (isNew) return true;
     if (!descriptor?.statuses || !row) return true;
     const status = String(row.status || '');
-    // Job cards are often created as Pending on Work Order release
-    if (resource === 'job-card') return ['Pending', 'Open'].includes(status);
+    // Job cards stay editable while running so qty / time logs can be maintained
+    if (resource === 'job-card') {
+      return ['Pending', 'Open', 'Work In Progress', 'On Hold', 'Material Transferred', 'To Manufacture'].includes(
+        status
+      );
+    }
     // Lock document fields once it moves out of its draft state
     return status === descriptor.statuses[0];
   }, [isNew, descriptor, row, resource]);
@@ -244,6 +396,24 @@ export default function MfgDocumentFormPage() {
     }
   };
 
+  const printDocument = async () => {
+    if (!row) return;
+    const spec = resource === 'work-order'
+      ? workOrderPrintSpec(row)
+      : resource === 'job-card'
+        ? jobCardPrintSpec(row)
+        : null;
+    if (!spec) return;
+    setSaving(true);
+    try {
+      await PDFService.printManufacturingPdf(spec);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not print');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const remove = async () => {
     if (!descriptor || isNew) return;
     if (!window.confirm(`Delete this ${descriptor.doctype}?`)) return;
@@ -280,7 +450,6 @@ export default function MfgDocumentFormPage() {
     recordMeta?.actions || descriptor.actions.map((a) => ({ ...a, available: false, allowed: true }));
 
   return (
-    <DocWorkspaceProvider service={mfgWorkspaceService}>
     <HRPage>
       <Link
         href={`/manufacturing/${workspaceSlug}/${resource}`}
@@ -298,6 +467,16 @@ export default function MfgDocumentFormPage() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!isNew && (resource === 'work-order' || resource === 'job-card') && (
+            <HRActionButton
+              variant="secondary"
+              icon={Printer}
+              onClick={() => void printDocument()}
+              className={saving ? 'opacity-60 pointer-events-none' : ''}
+            >
+              Print
+            </HRActionButton>
+          )}
           {!descriptor.readOnly && editable && (
             <HRActionButton onClick={() => void submit()} icon={Save} className={saving ? 'opacity-60 pointer-events-none' : ''}>
               {isNew ? 'Create' : 'Save'}
@@ -388,7 +567,6 @@ export default function MfgDocumentFormPage() {
         <MfgFormTimeline resource={resource} recordId={recordId} row={row} />
       ) : null}
     </HRPage>
-    </DocWorkspaceProvider>
   );
 }
 

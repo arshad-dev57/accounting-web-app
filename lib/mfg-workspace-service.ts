@@ -160,6 +160,7 @@ export type MfgReportResult = {
     available: MfgReportFilterKey[];
     values?: Record<string, unknown>;
     date: boolean;
+    dateBasis?: string;
     from: string | null;
     to: string | null;
     employeeId: string | null;
@@ -312,12 +313,52 @@ export const mfgWorkspaceService = {
       product?: Record<string, unknown>;
       bom?: {
         id?: string;
+        quantity?: number;
         routingId?: string;
         defaultSourceWarehouse?: string;
         defaultTargetWarehouse?: string;
       };
       routing?: Record<string, unknown>;
-    }>('get', `/api/manufacturing/product-defaults${buildListQuery({ productId })}`)
+    }>('get', `/api/manufacturing/product-defaults${buildListQuery({ productId })}`),
+  jobCardDefaults: (workOrderId: string, quantity?: number) =>
+    call<{
+      workOrderId: string;
+      operations: {
+        name: string;
+        sequence: number;
+        workCenterId: string | null;
+        workCenterName: string | null;
+        timeRequired: number;
+      }[];
+      defaultOperation: string;
+      defaultWorkCenterId: string | null;
+      items: {
+        itemCode: string;
+        itemName?: string;
+        sourceWarehouse: string | null;
+        requiredQty: number;
+        transferredQty: number;
+        consumedQty: number;
+      }[];
+      plannedQuantity?: number;
+      stockUom?: string;
+      sourceWarehouseId?: string | null;
+      wipWarehouseId?: string | null;
+      finishedGoodsWarehouseId?: string | null;
+      inspectionRequired?: boolean;
+      qualityInspectionTemplate?: string | null;
+      qualityInspectionHint?: string;
+      bomId?: string | null;
+      productId?: string;
+      productName?: string;
+      salesOrderReference?: string | null;
+    }>(
+      'get',
+      `/api/manufacturing/job-card-defaults${buildListQuery({
+        workOrderId,
+        quantity: quantity ?? undefined
+      })}`
+    )
 };
 
 export const LINK_FIELD_TARGETS: Record<string, string> = {

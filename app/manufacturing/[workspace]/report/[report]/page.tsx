@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Download, Loader2, X } from 'lucide-react';
+import { ArrowLeft, Download, Loader2, Printer, X } from 'lucide-react';
 import {
   HRCard,
   HRPage,
@@ -21,6 +21,8 @@ import {
   type MfgReportResult
 } from '@/lib/mfg-workspace-service';
 import { useMfgNav } from '@/lib/mfg-nav-context';
+import { manufacturingReportSpec } from '@/lib/pdf-manufacturing-document';
+import { PDFService } from '@/lib/pdf-service';
 
 const inputCls =
   'w-full bg-white rounded-xl py-2 px-3 text-sm text-[#1A1A2E] border border-[#DDE4EE] focus:outline-none focus:ring-2 focus:ring-[#014582]/20 focus:border-[#014582]/50 transition-all';
@@ -115,6 +117,7 @@ export default function MfgReportPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [hoursDialog, setHoursDialog] = useState<{ message: string; path: string } | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   const setFilter = (key: string, value: unknown) => {
     setFilterValues((prev) => ({ ...prev, [key]: value }));
@@ -194,13 +197,24 @@ export default function MfgReportPage() {
     URL.revokeObjectURL(url);
   };
 
+  const printReport = async () => {
+    if (!result) return;
+    setPrinting(true);
+    setError('');
+    try {
+      await PDFService.printManufacturingPdf(manufacturingReportSpec(result));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not print this report');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   const visibleDefs = (filterDefs.length
     ? filterDefs
     : [
         { key: 'from', label: 'From', type: 'date' as const },
-        { key: 'to', label: 'To', type: 'date' as const },
-        { key: 'employeeId', label: 'Employee', type: 'link' as const, options: 'employee' },
-        { key: 'department', label: 'Department', type: 'data' as const }
+        { key: 'to', label: 'To', type: 'date' as const }
       ]
   ).filter((def) => filterVisible(def, filterValues));
 
@@ -317,21 +331,32 @@ export default function MfgReportPage() {
               ? 'Loading…'
               : `${result?.total ?? 0} row${(result?.total ?? 0) === 1 ? '' : 's'}`}
             {result?.filters.date
-              ? ` between ${result.filters.from} and ${result.filters.to}`
+              ? ` · ${result.filters.dateBasis || 'Date'} ${result.filters.from} to ${result.filters.to}`
               : result
                 ? ' for every record of this company'
                 : ''}
           </p>
         </div>
         {!!result?.rows.length && (
-          <button
-            type="button"
-            onClick={download}
-            className="flex items-center gap-2 rounded-xl bg-[#014582] px-3.5 py-2 text-[11px] font-bold text-white transition-all hover:bg-[#013a6b]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Download CSV
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void printReport()}
+              disabled={printing}
+              className="flex items-center gap-2 rounded-xl border border-[#014582] px-3.5 py-2 text-[11px] font-bold text-[#014582] transition-all hover:bg-[#014582]/5 disabled:opacity-60"
+            >
+              {printing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={download}
+              className="flex items-center gap-2 rounded-xl bg-[#014582] px-3.5 py-2 text-[11px] font-bold text-white transition-all hover:bg-[#013a6b]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download CSV
+            </button>
+          </div>
         )}
       </div>
 

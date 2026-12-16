@@ -2,8 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, RefreshCw, Plus, Eye, X, Download, Edit3, Save, Loader2, Trash2, FileText, Banknote, Printer } from 'lucide-react';
 import { SalesInvoice, InvoiceStats } from '@/types/sales-invoice';
 import CreateInvoiceWizard from '@/components/sales-invoices/CreateInvoiceWizard';
@@ -43,13 +43,14 @@ const pill = (map: Record<string, string>, val: string) =>
 
 const STATUS_OPTIONS = ['all', 'Draft', 'Posted', 'Partially Paid', 'Paid', 'Cancelled'];
 
-export function SalesInvoicesPage({
+function SalesInvoicesPageInner({
   preferWizardCreate = false,
 }: {
   /** When true (e.g. Accounting embed), open create wizard in-place instead of leaving the module. */
   preferWizardCreate?: boolean;
 } = {}) {
   const router = useRouter();
+  const routedSearch = useSearchParams().get('search') || '';
   const { formatAmount } = useCurrency();
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
   const [stats, setStats] = useState<InvoiceStats | null>(null);
@@ -60,7 +61,7 @@ export function SalesInvoicesPage({
   const [createPaymentInvoice, setCreatePaymentInvoice] = useState<SalesInvoice | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [statusFilter, setStatusFilter] = useState('all');
   const [draftPeriod, setDraftPeriod] = useState<PeriodValue>(makePeriodValue);
   const [period, setPeriod] = useState<PeriodValue>(makePeriodValue);
@@ -401,7 +402,10 @@ export function SalesInvoicesPage({
                     <span className="font-semibold text-[#014582]">{invoice.invoiceNumber}</span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                    {invoice.orderNumber || '-'}
+                    <p>{invoice.orderNumber || '-'}</p>
+                    {invoice.jobCardNumber ? (
+                      <p className="text-xs text-gray-500 mt-0.5">Job Card {invoice.jobCardNumber}</p>
+                    ) : null}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
                     {invoice.customerName}
@@ -662,6 +666,12 @@ function SalesInvoiceDetailModal({
               <p className="text-sm text-gray-500">Order #</p>
               <p className="font-semibold text-gray-900">{invoice.orderNumber || '-'}</p>
             </div>
+            {invoice.jobCardNumber ? (
+              <div>
+                <p className="text-sm text-gray-500">Job Card #</p>
+                <p className="font-semibold text-gray-900">{invoice.jobCardNumber}</p>
+              </div>
+            ) : null}
             <div>
               <p className="text-sm text-gray-500">Invoice Date</p>
               {editing ? (
@@ -865,6 +875,14 @@ function SalesInvoiceDetailModal({
     </div>
   );
 }
+export function SalesInvoicesPage(props: { preferWizardCreate?: boolean } = {}) {
+  return (
+    <Suspense fallback={null}>
+      <SalesInvoicesPageInner {...props} />
+    </Suspense>
+  );
+}
+
 export default function SalesRoutePlaceholder() {
   return null;
 }

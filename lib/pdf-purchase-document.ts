@@ -46,6 +46,56 @@ function reportDate(value?: string | null) {
   });
 }
 
+function joinNumbers(...values: Array<string | null | undefined>) {
+  const seen = new Set<string>();
+  const numbers: string[] = [];
+  for (const value of values) {
+    for (const part of String(value || '').split(/[,;\n]+/)) {
+      const number = part.trim();
+      const key = number.toLowerCase();
+      if (!number || seen.has(key)) continue;
+      seen.add(key);
+      numbers.push(number);
+    }
+  }
+  return numbers.join(', ');
+}
+
+function invoiceLinkNumbers(invoice: PurchaseInvoiceModel) {
+  const sources = invoice.sources || [];
+  const ofType = (type: string) => sources
+    .filter((source) => source.sourceType.toUpperCase() === type)
+    .map((source) => source.sourceNumber);
+  return {
+    po: joinNumbers(
+      ...ofType('PO'),
+      ...sources.map((source) => source.purchaseOrder?.orderNumber),
+      ...sources.map((source) => source.goodsReceiving?.purchaseOrderNumbers),
+      ...sources.map((source) => source.goodsReceiving?.purchaseOrderNumber),
+      invoice.purchaseOrderNumber,
+      invoice.purchaseOrder?.orderNumber,
+      invoice.goodsReceiving?.purchaseOrderNumbers,
+      invoice.goodsReceiving?.purchaseOrderNumber,
+    ),
+    grn: joinNumbers(
+      ...ofType('GRN'),
+      ...sources.map((source) => source.goodsReceiving?.grnNumber),
+      invoice.grnNumber,
+      invoice.goodsReceiving?.grnNumber,
+    ),
+  };
+}
+
+function receiptPoNumber(receipt: GoodsReceivingModel) {
+  return joinNumbers(
+    receipt.purchaseOrderNumbers,
+    receipt.purchaseOrderNumber,
+    receipt.purchaseOrder?.orderNumber,
+    ...(receipt.purchaseOrders || []).map((order) => order.purchaseOrderNumber),
+    ...(receipt.items || []).map((item) => item.purchaseOrderNumber),
+  );
+}
+
 function documentDetails(document: PurchaseDocument) {
   if (document.kind === 'order') {
     const order = document.data;
@@ -66,7 +116,7 @@ function documentDetails(document: PurchaseDocument) {
       number: receipt.grnNumber,
       date: receipt.receivingDate,
       references: [
-        ['PO No', receipt.purchaseOrderNumbers || receipt.purchaseOrderNumber],
+        ['PO No', receiptPoNumber(receipt)],
         ['Received By', receipt.receivedBy],
         ['Status', receipt.status],
       ],
@@ -88,20 +138,16 @@ function documentDetails(document: PurchaseDocument) {
     };
   }
   const invoice = document.data;
-  const sourceNumbers = (type: string) => invoice.sources
-    ?.filter((source) => source.sourceType.toUpperCase() === type)
-    .map((source) => source.sourceNumber)
-    .filter(Boolean)
-    .join(', ');
+  const links = invoiceLinkNumbers(invoice);
   return {
     number: invoice.invoiceNumber,
     date: invoice.invoiceDate,
     references: [
+      ['PO No', links.po],
+      ['GRN No', links.grn],
       ['Supplier Invoice No', invoice.supplierInvoiceNo],
       ['Supplier Invoice Date', displayDate(invoice.supplierInvoiceDate)],
       ['Due Date', displayDate(invoice.dueDate)],
-      ['PO No', sourceNumbers('PO') || invoice.purchaseOrderNumber],
-      ['GRN No', sourceNumbers('GRN') || invoice.grnNumber],
       ['Reference', invoice.referenceNo],
       ['Payment Terms', invoice.paymentTerms],
       ['Shipping', invoice.shippingMethod],
@@ -343,6 +389,7 @@ export async function generatePurchaseDocumentPdf(
     : document.kind === 'return' ? returnAmounts(document.data) : purchaseAmounts(document);
   const references = details.references.flatMap(([label, value]): Array<[string, string]> =>
     label && value ? [[label, value]] : []);
+  const headerLines = references.filter(([label]) => label === 'PO No' || label === 'GRN No');
   const seller = {
     name: data.supplierName || supplier?.name || 'Supplier',
     address: resolveSupplierPrintAddress(data),
@@ -414,6 +461,7 @@ export async function generatePurchaseDocumentPdf(
           delivery || [buyer.name, buyer.address].filter(Boolean).join('\n')],
       billTo,
       metadata,
+      links: headerLines,
       terms,
       schedule: deliveryDate ? ['Delivery Schedule', deliveryDate] : undefined,
       table: amounts.commercialItems ? commercialReportTable(layout, amounts.commercialItems, order) : amounts.table,
@@ -447,6 +495,7 @@ export async function generatePurchaseDocumentPdf(
     purchase: {
       buyerLabel: format.buyerLabel,
       references,
+      headerLines,
       table: amounts.table,
       summary: amounts.summary,
       showLogo: settings.showLogo,

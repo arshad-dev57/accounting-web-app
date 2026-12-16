@@ -39,6 +39,7 @@ type SalesDocumentData = {
   shippingAddress?: unknown;
   billingAddress?: unknown;
   paymentTerms?: string;
+  jobCardNumber?: string;
   dueDate?: string;
   expectedDeliveryDate?: string;
   items?: {
@@ -163,8 +164,15 @@ export async function generateSalesDocumentPdf(
     : layout === 'confirmation'
       ? ['Item Number', 'Description', 'Quantity', 'Unit', 'Unit Price']
       : ['Line', 'Item / Description', 'UOM', 'Quantity', 'Price'];
+  const showDiscount = kind !== 'return' && input.items.some((line) => Number(line.discountPct) > 0);
   headings.push(...(kind === 'return' ? ['Condition', 'Refund']
-    : ['Tax %', 'Tax', ...(furtherTax ? ['Further Tax'] : []), 'Amount']));
+    : [
+      ...(showDiscount ? ['Disc %'] : []),
+      'Tax %',
+      'Tax',
+      ...(furtherTax ? ['Further Tax'] : []),
+      'Amount',
+    ]));
   const rows = input.items.map((line, index) => {
     const item = sales.items?.[index];
     const sku = item?.sku || item?.product?.sku || '';
@@ -179,12 +187,33 @@ export async function generateSalesDocumentPdf(
         : [String(index + 1), [sku, description].filter(Boolean).join(' / '), unit, quantity, price];
     const amount = money(line.invoiceAmount);
     return [...cells, ...(kind === 'return' ? [item?.condition || '', amount]
-      : [`${line.ratePct}%`, money(line.taxAmount), ...(furtherTax ? [money(line.furtherTax)] : []), amount])];
+      : [
+        ...(showDiscount ? [`${Number(line.discountPct || 0)}%`] : []),
+        `${line.ratePct}%`,
+        money(line.taxAmount),
+        ...(furtherTax ? [money(line.furtherTax)] : []),
+        amount,
+      ])];
   });
+  const discountTotal = Number(
+    (sales as any).discountTotal ?? (sales as any).totalDiscount ?? input.discountTotal ?? 0
+  );
+  const lineDiscount = input.items.reduce((total, line) => {
+    const gross = (Number(line.qty) || 0) * (Number(line.price) || 0);
+    return total + (gross * (Number(line.discountPct) || 0)) / 100;
+  }, 0);
+  const shownDiscount = discountTotal > 0 ? discountTotal : lineDiscount;
   const totals = kind === 'return' ? returnTotals : [
-    ['Subtotal', money(sum('value'))],
+    ['Subtotal', money(Number((sales as any).subtotal) || sum('value') + shownDiscount)],
+    ...(shownDiscount > 0 ? [['Discount', `-${money(shownDiscount)}`]] : []),
     ...(sum('taxAmount') ? [['Tax', money(sum('taxAmount'))]] : []),
     ...(furtherTax ? [['Further Tax', money(sum('furtherTax'))]] : []),
+    ...(Number((sales as any).shippingCharges) > 0
+      ? [['Shipping', money(Number((sales as any).shippingCharges))]]
+      : []),
+    ...(Number((sales as any).otherCharges) > 0
+      ? [['Other Charges', money(Number((sales as any).otherCharges))]]
+      : []),
   ];
   return generateCommercialReportLayout(layout, {
     title: labels[kind],
@@ -202,10 +231,14 @@ export async function generateSalesDocumentPdf(
       kind === 'return' ? [input.supplier.name, input.supplier.address].filter(Boolean).join('\n')
         : [input.billTo.name, shipTo].filter(Boolean).join('\n')],
     billTo: [input.billTo.name, formatPartyAddress(sales.billingAddress) || input.billTo.address].filter(Boolean).join('\n'),
+    links: kind === 'invoice' && sales.jobCardNumber
+      ? [['Job Card No', sales.jobCardNumber]]
+      : undefined,
     metadata: [
       ['Customer ID', sales.customer?.code || ''],
       ['Status', status || ''],
       ['Order No', kind === 'return' || kind === 'delivery' ? sales.orderNumber || '' : ''],
+      ['Job Card No', kind === 'invoice' ? sales.jobCardNumber || '' : ''],
       ['Delivery No', kind === 'invoice' ? sales.deliveryNumber || '' : ''],
       ['Return Type', sales.returnType || ''],
       ['Return Method', sales.returnMethod || ''],
@@ -219,7 +252,7 @@ export async function generateSalesDocumentPdf(
       head: [headings],
       body: rows,
       columnStyles: Object.fromEntries(headings.flatMap((heading, index) =>
-        ['Quantity', 'Unit Price', 'Price', 'Tax %', 'Tax', 'Further Tax', 'Amount', 'Refund'].includes(heading)
+        ['Quantity', 'Unit Price', 'Price', 'Disc %', 'Tax %', 'Tax', 'Further Tax', 'Amount', 'Refund'].includes(heading)
           ? [[index, { halign: 'right' as const }]] : [])),
     },
     totals,

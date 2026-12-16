@@ -2,8 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import {
   ArrowLeftRight,
@@ -150,16 +150,22 @@ function ItemSearch({
   );
 }
 
-export default function StockMovementPage() {
+function StockMovementPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { locations, locationIdForApi } = useLocation();
   const { formatAmount, code } = useCurrency();
 
-  const [mode, setMode] = useState<PageMode>('in');
+  const urlMode = searchParams.get('mode');
+  const initialMode: PageMode =
+    urlMode === 'direct' || urlMode === 'out' || urlMode === 'in' ? urlMode : 'in';
+
+  const [mode, setMode] = useState<PageMode>(initialMode);
   const direction: Direction = mode === 'out' ? 'out' : 'in';
   const [warehouseId, setWarehouseId] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [reference, setReference] = useState(() => nextReference('in'));
-  const [purpose, setPurpose] = useState('opening_stock');
+  const [purpose, setPurpose] = useState('');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<LineItem[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -184,12 +190,27 @@ export default function StockMovementPage() {
   }, [locationIdForApi]);
 
   useEffect(() => {
-    if (mode === 'direct') return;
-    setReference(nextReference(direction));
-    setPurpose(direction === 'in' ? 'opening_stock' : 'damage_expiry');
+    if (urlMode === 'direct' || urlMode === 'out' || urlMode === 'in') {
+      setMode(urlMode);
+    }
+  }, [urlMode]);
+
+  const changeMode = (nextMode: PageMode) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextMode === 'in') params.delete('mode');
+    else params.set('mode', nextMode);
+    const qs = params.toString();
+    router.replace(qs ? `/warehouse/stock-movement?${qs}` : '/warehouse/stock-movement', {
+      scroll: false,
+    });
+    if (nextMode === mode) return;
+    setMode(nextMode);
+    if (nextMode === 'direct') return;
+    setReference(nextReference(nextMode));
+    setPurpose('');
     setLines([]);
     setError('');
-  }, [mode, direction]);
+  };
 
   useEffect(() => {
     void (async () => {
@@ -318,6 +339,11 @@ export default function StockMovementPage() {
   }, [movements]);
 
   const save = async () => {
+    const loc = effectiveLocationId(warehouseId);
+    if (!loc || !locations.some((location) => location.id === loc)) {
+      setError('Select a warehouse for this stock entry');
+      return;
+    }
     if (!date) {
       setError('Date is required');
       return;
@@ -355,7 +381,6 @@ export default function StockMovementPage() {
 
     setSaving(true);
     setError('');
-    const loc = effectiveLocationId(warehouseId) || undefined;
     const supplier = suppliers.find((s) => pid(s as any) === supplierId);
     const failures: string[] = [];
     let ok = 0;
@@ -429,10 +454,10 @@ export default function StockMovementPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
             <ArrowLeftRight className="w-6 h-6 text-blue-600" />
-            Stock In / Stock Out
+            Stock Entry
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Add stock manually when stock is already available or record stock movements
+            Material Receipt, Material Issue, or Stock Reconciliation for a warehouse.
           </p>
         </div>
         <button
@@ -444,38 +469,38 @@ export default function StockMovementPage() {
           className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-blue-200 text-sm font-medium text-blue-700 bg-white hover:bg-blue-50"
         >
           <Download className="w-4 h-4" />
-          View Stock Movements
+          View Stock Ledger Entries
         </button>
       </div>
 
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => setMode('in')}
+          onClick={() => changeMode('in')}
           className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold ${
             mode === 'in' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
           }`}
         >
-          ↓ Stock In
+          ↓ Material Receipt
         </button>
         <button
           type="button"
-          onClick={() => setMode('out')}
+          onClick={() => changeMode('out')}
           className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold ${
             mode === 'out' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
           }`}
         >
-          ↑ Stock Out
+          ↑ Material Issue
         </button>
         <button
           type="button"
-          onClick={() => setMode('direct')}
+          onClick={() => changeMode('direct')}
           className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold ${
             mode === 'direct' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-slate-600'
           }`}
         >
           <Package className="w-4 h-4" />
-          Direct Stocking
+          Stock Reconciliation
         </button>
       </div>
 
@@ -489,11 +514,11 @@ export default function StockMovementPage() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Warehouse</label>
+            <label htmlFor="stock-entry-warehouse" className="block text-xs font-semibold text-slate-600 mb-1.5">Warehouse *</label>
             <div className="relative">
               <Home className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className={field}>
-                <option value="">Optional — default warehouse</option>
+              <select id="stock-entry-warehouse" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className={field} required>
+                <option value="">Select warehouse</option>
                 {locations.map((loc) => (
                   <option key={loc.id} value={loc.id}>
                     {loc.name}
@@ -523,13 +548,17 @@ export default function StockMovementPage() {
             <div className="relative">
               <Warehouse className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <select value={purpose} onChange={(e) => setPurpose(e.target.value)} className={field}>
+                <option value="">Select posting purpose</option>
                 {(direction === 'in' ? stockInReasons : stockOutReasons).map((r) => (
                   <option key={r.value} value={r.value}>
-                    {r.value === 'opening_stock' ? 'Stock Entry' : r.label}
+                    {r.value === 'opening_stock' ? 'Opening Balance' : r.label}
                   </option>
                 ))}
               </select>
             </div>
+            {purpose === 'opening_stock' && (
+              <p className="mt-2 text-xs text-slate-600">Use for initial stock. Valued entries post to opening equity.</p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1.5">Notes (Optional)</label>
@@ -538,7 +567,7 @@ export default function StockMovementPage() {
               <input
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Initial stock entry"
+                placeholder="Reason or source document"
                 className={field}
               />
             </div>
@@ -743,7 +772,7 @@ export default function StockMovementPage() {
               className="inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-              {direction === 'in' ? 'Save Stock Entry' : 'Save Stock Out'}
+              {direction === 'in' ? 'Post Material Receipt' : 'Post Material Issue'}
             </button>
           </div>
         </div>
@@ -845,6 +874,20 @@ export default function StockMovementPage() {
         onSelect={(p) => addProduct(p)}
       />
     </div>
+  );
+}
+
+export default function StockMovementPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-16 flex justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-[#014582]" />
+        </div>
+      }
+    >
+      <StockMovementPageInner />
+    </Suspense>
   );
 }
 

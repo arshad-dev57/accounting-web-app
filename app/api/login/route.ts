@@ -9,6 +9,55 @@ import {
   publicAuthCookie,
 } from '@/lib/auth-cookies';
 
+/** Cookies max ~4KB — never store PDF logo/signature blobs in user_data. */
+function slimUserForCookie(user: unknown): unknown {
+  if (!user || typeof user !== 'object') return user;
+  const u = user as Record<string, unknown>;
+  const { pdfReportSettings: _pdf, businessDetails, ...rest } = u;
+  let slimBusiness = businessDetails;
+  if (businessDetails && typeof businessDetails === 'object') {
+    const bd = { ...(businessDetails as Record<string, unknown>) };
+    for (const key of ['logo', 'signature'] as const) {
+      const val = String(bd[key] || '');
+      if (val.length > 2000) bd[key] = '';
+    }
+    slimBusiness = bd;
+  }
+  return {
+    ...rest,
+    businessDetails: slimBusiness,
+  };
+}
+
+function slimPdfForClient(settings: unknown): unknown {
+  if (!settings || typeof settings !== 'object') return settings;
+  const s = { ...(settings as Record<string, unknown>) };
+  const logo = String(s.logo || '');
+  const signature = String(s.signature || '');
+  s.hasLogo = Boolean(logo);
+  s.hasSignature = Boolean(signature);
+  if (logo.length > 8000) s.logo = '';
+  if (signature.length > 8000) s.signature = '';
+  return s;
+}
+
+function slimUserForClient(user: unknown): unknown {
+  if (!user || typeof user !== 'object') return user;
+  const u = { ...(user as Record<string, unknown>) };
+  if (u.pdfReportSettings) {
+    u.pdfReportSettings = slimPdfForClient(u.pdfReportSettings);
+  }
+  if (u.businessDetails && typeof u.businessDetails === 'object') {
+    const bd = { ...(u.businessDetails as Record<string, unknown>) };
+    for (const key of ['logo', 'signature'] as const) {
+      const val = String(bd[key] || '');
+      if (val.length > 8000) bd[key] = '';
+    }
+    u.businessDetails = bd;
+  }
+  return u;
+}
+
 function applyAuthCookies(
   response: NextResponse,
   data: {
@@ -33,11 +82,16 @@ function applyAuthCookies(
     );
   }
   if (data.user) {
-    response.cookies.set(
-      'user_data',
-      JSON.stringify(data.user),
-      httpOnlyAuthCookie(AUTH_TOKEN_MAX_AGE, requestHost)
-    );
+    const cookieUser = slimUserForCookie(data.user);
+    const serialized = JSON.stringify(cookieUser);
+    // Skip oversized cookie rather than breaking Set-Cookie / login
+    if (serialized.length < 3500) {
+      response.cookies.set(
+        'user_data',
+        serialized,
+        httpOnlyAuthCookie(AUTH_TOKEN_MAX_AGE, requestHost)
+      );
+    }
   }
 
   const sub = (data.user as { subscription?: { status?: string } } | undefined)
@@ -95,16 +149,23 @@ export async function POST(request: NextRequest) {
 
     // Direct login returns token immediately (no OTP step)
     if (data.token && data.user) {
+      const slimUser = slimUserForClient(data.user);
+      const slimPdf = slimPdfForClient(
+        data.pdfReportSettings || (data.user as { pdfReportSettings?: unknown })?.pdfReportSettings || null
+      );
       const nextResponse = NextResponse.json({
         success: true,
         requiresOtp: false,
         token: data.token,
         refreshToken: data.refreshToken,
-        user: data.user,
-        pdfReportSettings:
-          data.pdfReportSettings || data.user?.pdfReportSettings || null,
+        user: slimUser,
+        pdfReportSettings: slimPdf,
       });
-      applyAuthCookies(nextResponse, data, request.headers.get('host') || '');
+      applyAuthCookies(
+        nextResponse,
+        { token: data.token, refreshToken: data.refreshToken, user: slimUser },
+        request.headers.get('host') || ''
+      );
       return nextResponse;
     }
 

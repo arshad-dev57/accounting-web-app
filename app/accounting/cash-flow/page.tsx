@@ -20,6 +20,8 @@ import { useFiscalYear } from '../../../lib/fiscal-year-context';
 import { useCurrency } from '../../../lib/currency-context';
 import { useCompanyOptional } from '../../../lib/company-context';
 import FiscalYearSelect from '../../../components/FiscalYearSelect';
+import PDFService from '../../../lib/pdf-service';
+import { requestBalanceSheetLayout } from '../../../lib/balance-sheet-layout-settings';
 
 // ─── TYPES ─────────────────────────────────────────────────────
 
@@ -33,7 +35,8 @@ interface PeriodOption {
 export default function CashFlowPage() {
   const [reportData, setReportData] = useState<CashFlowData | null>(null);
   const [loading, setLoading] = useState(true);
-  const { symbol: currencySymbol } = useCurrency();
+  const [exporting, setExporting] = useState(false);
+  const { symbol: currencySymbol, code: currencyCode } = useCurrency();
   const [selectedPeriod, setSelectedPeriod] = useState('This Year');
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [endDate, setEndDate] = useState<Date | null>(null);
@@ -107,6 +110,37 @@ export default function CashFlowPage() {
 
   const formatCurrency = (amount: number) => {
     return `${currencySymbol} ${amount?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00'}`;
+  };
+
+  const exportPdf = async (print: boolean) => {
+    if (!reportData) return;
+    setExporting(true);
+    const buildPdf = async () => {
+      const layout = await requestBalanceSheetLayout();
+      if (layout === 'standard') {
+        return cashFlowService.buildStandardPdf(reportData, formatCurrency, selectedPeriod);
+      }
+      const [{ generateCashFlowPdf }, { loadPdfBranding, getDisplayCompanyName }] = await Promise.all([
+        import('../../../lib/pdf-accounting-reports'),
+        import('../../../lib/pdf-branding'),
+      ]);
+      const branding = await loadPdfBranding();
+      return generateCashFlowPdf(reportData, layout, {
+        company: companyCtx?.activeCompany?.name || getDisplayCompanyName(branding),
+        currency: currencyCode,
+        fiscalYear: selectedFiscalYear?.name,
+        showPageNumbers: branding.showPageNumbers,
+      });
+    };
+
+    try {
+      if (print) await PDFService.printPdfFrom(async () => (await buildPdf()).output('blob'));
+      else (await buildPdf()).save(`cash_flow_${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not export Cash Flow');
+    } finally {
+      setExporting(false);
+    }
   };
 
   // ─── Render Summary Cards ──────────────────────────────────
@@ -295,12 +329,29 @@ export default function CashFlowPage() {
             <RefreshCw className={`w-4 h-4 text-gray-500 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
-            onClick={() => cashFlowService.exportToPdf(reportData!, formatCurrency, selectedPeriod)}
-            className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-red-500 transition-all"
-            title="Export PDF"
+            type="button"
+            onClick={() => exportPdf(false)}
+            disabled={!reportData || loading || exporting}
+            className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-red-500 transition-all disabled:opacity-50"
+            title="Download PDF"
+            aria-label="Download PDF"
           >
             <FileText className="w-4 h-4 text-red-500" />
           </button>
+          <button
+            type="button"
+            onClick={() => exportPdf(true)}
+            disabled={!reportData || loading || exporting}
+            className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all disabled:opacity-50"
+            title="Print Cash Flow"
+            aria-label="Print Cash Flow"
+          >
+            <Printer className="w-4 h-4 text-[#014582]" />
+          </button>
+          <Link href="/settings/reports-layout?tab=financial" className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50"
+            title="Financial report layouts" aria-label="Financial report layouts">
+            <Settings className="w-4 h-4 text-gray-500" />
+          </Link>
           <button
             onClick={() => cashFlowService.exportToExcel(reportData!, formatCurrency, selectedPeriod)}
             className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-green-600 transition-all"

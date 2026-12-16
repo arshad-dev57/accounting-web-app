@@ -49,10 +49,11 @@ export default function CompanySwitcher({
     : activeCompany?.name || (loading ? 'Loading…' : 'Select company');
 
   const switchTo = async (id: string) => {
-    await setActiveCompanyId(id);
+    const navigated = await setActiveCompanyId(id);
     setOpen(false);
-    // Hard navigation clears module caches / stale company data
-    if (typeof window !== 'undefined') {
+    // Cross-subdomain switch already navigates — reload() would cancel it
+    // and snap active company back to the previous host slug.
+    if (!navigated && typeof window !== 'undefined') {
       window.location.reload();
     }
   };

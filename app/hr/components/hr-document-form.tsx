@@ -5,7 +5,8 @@
 // is a decorative control — every value that is sent is a column the backend
 // writes, and every rejected value comes back as a per-field error.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, Trash2, X } from 'lucide-react';
 import {
   fieldOptionTarget,
@@ -28,12 +29,27 @@ const EMPTY_DESCRIPTOR = { fields: [], resource: '' } as unknown as HrDescriptor
 const inputClass =
   'h-8 w-full rounded border border-[#c7c7c7] bg-white px-2.5 text-[12.5px] text-[#171717] outline-none focus:border-[#014582] disabled:bg-[#f3f3f3] disabled:text-[#7c7c7c]';
 
+/** datetime-local needs local wall time — never slice a UTC ISO string (PKT −5h bug). */
+function toDatetimeLocalValue(value: string | Date): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function toTimeLocalValue(value: string | Date): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value).slice(0, 5);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function initialFieldValue(field: HrField, row?: HrRow | null): unknown {
   const existing = row ? row[field.n] : undefined;
   if (existing !== undefined && existing !== null && existing !== '') {
     if (field.t === 'date' && typeof existing === 'string') return existing.slice(0, 10);
-    if (field.t === 'datetime' && typeof existing === 'string') return existing.slice(0, 16);
-    if (field.t === 'time' && typeof existing === 'string') return existing.slice(0, 5);
+    if (field.t === 'datetime') return toDatetimeLocalValue(existing as string | Date);
+    if (field.t === 'time') return toTimeLocalValue(existing as string | Date);
     return existing;
   }
   if (field.t === 'table') return [];
@@ -198,8 +214,10 @@ function LinkSelect({
   const [remote, setRemote] = useState<HrLinkOption[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [menuBox, setMenuBox] = useState<{ top: number; left: number; width: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const resolvedLabel = selectedOption?.label || knownLabel || '';
 
   useEffect(() => {
@@ -245,7 +263,9 @@ function LinkSelect({
 
   useEffect(() => {
     const onDoc = (event: MouseEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (wrapRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
@@ -285,6 +305,31 @@ function LinkSelect({
     if (!q || (selectedOption && query === selectedOption.label)) return pool.slice(0, 40);
     return pool.filter((o) => o.label.toLowerCase().includes(q)).slice(0, 40);
   }, [pool, query, selectedOption]);
+
+  // Portal the menu so table overflow / scroll parents cannot clip Item Code rows.
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuBox(null);
+      return;
+    }
+    const sync = () => {
+      const el = inputRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setMenuBox({
+        top: rect.bottom + 2,
+        left: rect.left,
+        width: Math.max(rect.width, 220)
+      });
+    };
+    sync();
+    window.addEventListener('resize', sync);
+    window.addEventListener('scroll', sync, true);
+    return () => {
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('scroll', sync, true);
+    };
+  }, [open, filtered.length, searching]);
 
   if (multiple) {
     return (
@@ -351,49 +396,62 @@ function LinkSelect({
           </button>
         ) : null}
       </div>
-      {open && !disabled ? (
-        <div className="absolute z-30 mt-0.5 max-h-64 w-full overflow-auto rounded border border-[#c7c7c7] bg-white shadow-md">
-          {searching && filtered.length === 0 ? (
-            <p className="px-2.5 py-2 text-[12px] text-[#9c9c9c]">Searching…</p>
-          ) : filtered.length === 0 ? (
-            <p className="px-2.5 py-2 text-[12px] text-[#9c9c9c]">No results</p>
-          ) : (
-            filtered.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                disabled={option.disabled}
-                className={`block w-full px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[#f3f3f3] ${
-                  option.id === single ? 'bg-[#f0f4f8] font-medium' : 'text-[#171717]'
-                } ${option.disabled ? 'opacity-50' : ''}`}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  onChange(option.id);
-                  setQuery(option.label);
-                  setOpen(false);
-                  setRemote(null);
-                }}
-              >
-                {option.label}
-                {option.disabled ? ' (inactive)' : ''}
-              </button>
-            ))
-          )}
-          {canCreate && createResource ? (
-            <button
-              type="button"
-              className="sticky bottom-0 block w-full border-t border-[#e2e2e2] bg-[#fafafa] px-2.5 py-2 text-left text-[12.5px] font-medium text-[#171717] hover:bg-[#f0f0f0]"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setOpen(false);
-                setCreating(true);
+      {open && !disabled && menuBox && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              ref={menuRef}
+              style={{
+                position: 'fixed',
+                top: menuBox.top,
+                left: menuBox.left,
+                width: menuBox.width,
+                zIndex: 80
               }}
+              className="max-h-64 overflow-auto rounded border border-[#c7c7c7] bg-white shadow-md"
             >
-              + {quickCreateLabel(createResource)}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+              {searching && filtered.length === 0 ? (
+                <p className="px-2.5 py-2 text-[12px] text-[#9c9c9c]">Searching…</p>
+              ) : filtered.length === 0 ? (
+                <p className="px-2.5 py-2 text-[12px] text-[#9c9c9c]">No results</p>
+              ) : (
+                filtered.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    disabled={option.disabled}
+                    className={`block w-full px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[#f3f3f3] ${
+                      option.id === single ? 'bg-[#f0f4f8] font-medium' : 'text-[#171717]'
+                    } ${option.disabled ? 'opacity-50' : ''}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      onChange(option.id);
+                      setQuery(option.label);
+                      setOpen(false);
+                      setRemote(null);
+                    }}
+                  >
+                    {option.label}
+                    {option.disabled ? ' (inactive)' : ''}
+                  </button>
+                ))
+              )}
+              {canCreate && createResource ? (
+                <button
+                  type="button"
+                  className="sticky bottom-0 block w-full border-t border-[#e2e2e2] bg-[#fafafa] px-2.5 py-2 text-left text-[12.5px] font-medium text-[#171717] hover:bg-[#f0f0f0]"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setOpen(false);
+                    setCreating(true);
+                  }}
+                >
+                  + {quickCreateLabel(createResource)}
+                </button>
+              ) : null}
+            </div>,
+            document.body
+          )
+        : null}
       {creating && createResource ? (
         <LinkQuickCreate
           resource={createResource}
@@ -578,16 +636,38 @@ function TableEditor({
   const api = useDocWorkspace();
   const rows = Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
   const columns = (field.rows || []).filter((child) => !isComputedField(child));
+  const amountKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const child of field.rows || []) {
+      if (child.n === 'estimatedCost' || child.n === 'amount') keys.add(child.n);
+    }
+    return keys;
+  }, [field.rows]);
+
+  const applyAmount = (row: Record<string, unknown>) => {
+    if (!amountKeys.size) return row;
+    const qty = Number(row.quantity ?? row.qty ?? 0);
+    const rate = Number(row.rate ?? 0);
+    const amount = Number.isFinite(qty) && Number.isFinite(rate) ? Math.round(qty * rate * 10000) / 10000 : 0;
+    const next = { ...row };
+    for (const key of amountKeys) next[key] = amount;
+    return next;
+  };
 
   const fillFromLink = async (index: number, child: HrField, next: Record<string, unknown>[]) => {
     const targets = columns.filter((column) => column.fetchFrom?.split('.')[0] === child.n);
-    if (!targets.length) return;
+    if (!targets.length) {
+      onChange(next.map((row, i) => (i === index ? applyAmount(row) : row)));
+      return;
+    }
     const target = linkTargetOf(child);
     const selected = next[index]?.[child.n];
     if (!target || !selected) {
       onChange(
         next.map((row, i) =>
-          i === index ? { ...row, ...Object.fromEntries(targets.map((t) => [t.n, ''])) } : row
+          i === index
+            ? applyAmount({ ...row, ...Object.fromEntries(targets.map((t) => [t.n, ''])) })
+            : row
         )
       );
       return;
@@ -597,7 +677,7 @@ function TableEditor({
       onChange(
         next.map((row, i) =>
           i === index
-            ? {
+            ? applyAmount({
                 ...row,
                 ...Object.fromEntries(
                   targets.map((t) => [
@@ -605,18 +685,18 @@ function TableEditor({
                     (linked as Record<string, unknown>)[String(t.fetchFrom).split('.')[1]] ?? ''
                   ])
                 )
-              }
+              })
             : row
         )
       );
     } catch {
-      // the backend repeats the same lookup on save
+      onChange(next.map((row, i) => (i === index ? applyAmount(row) : row)));
     }
   };
 
   // ERPNext editable grid: always show header (No. + columns), empty "No rows", Add row.
   return (
-    <div className="overflow-hidden rounded border border-[#e2e2e2] bg-[#f8f8f8]">
+    <div className="rounded border border-[#e2e2e2] bg-[#f8f8f8]">
       <div className="overflow-x-auto">
         <table className="w-full text-[12.5px]">
           <thead>
@@ -654,7 +734,9 @@ function TableEditor({
                         knownLabel={String(row[`${child.n}Label`] || '')}
                         onLinkOptionCreated={onLinkOptionCreated}
                         onChange={(next) => {
-                          const updated = rows.map((r, i) => (i === index ? { ...r, [child.n]: next } : r));
+                          const updated = rows.map((r, i) =>
+                            i === index ? applyAmount({ ...r, [child.n]: next }) : r
+                          );
                           onChange(updated);
                           void fillFromLink(index, child, updated);
                         }}
@@ -682,7 +764,12 @@ function TableEditor({
       {!disabled && (
         <button
           type="button"
-          onClick={() => onChange([...rows, Object.fromEntries(columns.map((c) => [c.n, c.d ?? '']))])}
+          onClick={() =>
+            onChange([
+              ...rows,
+              applyAmount(Object.fromEntries(columns.map((c) => [c.n, c.d ?? ''])))
+            ])
+          }
           className="border-t border-[#e2e2e2] px-3 py-2 text-left text-[12.5px] text-[#525252] hover:bg-[#f3f3f3]"
         >
           Add row
@@ -836,7 +923,13 @@ export function FieldControl({
   }
 
   if (type === 'select') {
-    const choices = Array.isArray(field.o) ? field.o : [];
+    // Skip blank entries — the control already renders a "—" empty option.
+    // Keep the current value in the list (e.g. Job Card "Assembly" when options default to Manufacture).
+    const current = String(value ?? '').trim();
+    const choices = (Array.isArray(field.o) ? field.o : [])
+      .map((choice) => String(choice ?? '').trim())
+      .filter((choice) => choice !== '');
+    if (current && !choices.includes(current)) choices.unshift(current);
     return (
       <select
         disabled={readonly}
@@ -846,8 +939,8 @@ export function FieldControl({
       >
         <option value="">—</option>
         {choices.map((choice) => (
-          <option key={choice} value={choice}>
-            {choice}
+          <option key={String(choice)} value={String(choice)}>
+            {String(choice)}
           </option>
         ))}
       </select>
@@ -904,11 +997,20 @@ export function FieldControl({
             ? 'number'
             : 'text';
 
+  let displayValue = value === undefined || value === null ? '' : String(value);
+  if (type === 'datetime' && value) displayValue = toDatetimeLocalValue(value as string | Date);
+  if (type === 'time' && value) displayValue = toTimeLocalValue(value as string | Date);
+  // Avoid raw float noise (e.g. 0.2590333333333333 minutes on Job Card)
+  if (NUMBER_TYPES.includes(type) && displayValue !== '' && Number.isFinite(Number(displayValue))) {
+    const n = Number(displayValue);
+    displayValue = type === 'int' ? String(Math.round(n)) : String(Math.round(n * 100) / 100);
+  }
+
   return (
     <input
       type={inputType}
       disabled={readonly}
-      value={value === undefined || value === null ? '' : String(value)}
+      value={displayValue}
       step={type === 'currency' || type === 'float' ? '0.01' : type === 'int' ? '1' : undefined}
       min={field.min !== undefined ? field.min : undefined}
       onChange={(event) => onChange(event.target.value)}

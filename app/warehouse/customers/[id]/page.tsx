@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
+import { DocumentNumberLink } from '@/lib/document-links';
 import {
   AlertCircle,
   ArrowLeft,
@@ -839,7 +840,14 @@ export default function CustomerDetailPage() {
                               )}
                             </button>
                           </td>
-                          <td className="p-3 font-mono font-bold text-[#014582]">{order.orderNumber}</td>
+                          <td className="p-3">
+                            <DocumentNumberLink
+                              side="customer"
+                              documentType="Sales Order"
+                              documentNumber={order.orderNumber}
+                              className="font-mono font-bold text-[#014582]"
+                            />
+                          </td>
                           <td className="p-3 text-gray-600">{dateLabel(order.orderDate)}</td>
                           <td className="p-3">
                             <StatusBadge value={order.orderStatus} />
@@ -933,10 +941,22 @@ export default function CustomerDetailPage() {
                               )}
                             </button>
                           </td>
-                          <td className="p-3 font-mono font-bold text-[#014582]">
-                            {delivery.deliveryNumber}
+                          <td className="p-3">
+                            <DocumentNumberLink
+                              side="customer"
+                              documentType="Delivery"
+                              documentNumber={delivery.deliveryNumber}
+                              className="font-mono font-bold text-[#014582]"
+                            />
                           </td>
-                          <td className="p-3 font-mono text-gray-600">{delivery.salesOrderNumber}</td>
+                          <td className="p-3">
+                            <DocumentNumberLink
+                              side="customer"
+                              documentType="Sales Order"
+                              documentNumber={delivery.salesOrderNumber}
+                              className="font-mono text-gray-600"
+                            />
+                          </td>
                           <td className="p-3 text-gray-600">{dateLabel(delivery.deliveryDate)}</td>
                           <td className="p-3">
                             <StatusBadge value={delivery.deliveryStatus} />
@@ -1006,10 +1026,22 @@ export default function CustomerDetailPage() {
                 ) : (
                   data.invoices.map((invoice) => (
                     <tr key={invoice.id} className="hover:bg-blue-50/40 transition-colors">
-                      <td className="p-3 font-mono font-bold text-[#014582]">
-                        {invoice.invoiceNumber}
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="customer"
+                          documentType="Invoice"
+                          documentNumber={invoice.invoiceNumber}
+                          className="font-mono font-bold text-[#014582]"
+                        />
                       </td>
-                      <td className="p-3 font-mono text-gray-500">{invoice.orderNumber || '—'}</td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="customer"
+                          documentType="Sales Order"
+                          documentNumber={invoice.orderNumber}
+                          className="font-mono text-gray-500"
+                        />
+                      </td>
                       <td className="p-3 text-gray-600">{dateLabel(invoice.invoiceDate)}</td>
                       <td className="p-3 text-gray-600">{dateLabel(invoice.dueDate)}</td>
                       <td className="p-3 text-right font-bold text-gray-900">
@@ -1069,7 +1101,14 @@ export default function CustomerDetailPage() {
                 ) : (
                   data.payments.map((payment) => (
                     <tr key={payment.id} className="hover:bg-emerald-50/30 transition-colors">
-                      <td className="p-3 font-mono font-bold text-[#014582]">{payment.paymentNumber}</td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="customer"
+                          documentType="Payment"
+                          documentNumber={payment.paymentNumber}
+                          className="font-mono font-bold text-[#014582]"
+                        />
+                      </td>
                       <td className="p-3 text-gray-600">{dateLabel(payment.paymentDate)}</td>
                       <td className="p-3 text-gray-700">{payment.paymentMethod || '—'}</td>
                       <td className="p-3 text-gray-500">{payment.reference || '—'}</td>
@@ -1134,7 +1173,14 @@ export default function CustomerDetailPage() {
                   data.ledger.map((line, index) => (
                     <tr key={`${line.documentNumber}-${index}`} className="hover:bg-blue-50/30">
                       <td className="p-3 text-gray-600">{dateLabel(line.date)}</td>
-                      <td className="p-3 font-mono font-bold text-[#014582]">{line.documentNumber}</td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="customer"
+                          documentType={line.documentType}
+                          documentNumber={line.documentNumber}
+                          className="font-mono font-bold text-[#014582]"
+                        />
+                      </td>
                       <td className="p-3">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
@@ -1430,14 +1476,42 @@ function OrderDetailPanel({
           </div>
           <div className="flex justify-between gap-2">
             <span className="text-gray-500">Delivery notes</span>
-            <span className="font-semibold text-gray-800 text-right">
-              {order.deliveryNumbers.length ? order.deliveryNumbers.join(', ') : '—'}
+            <span className="font-semibold text-right">
+              {order.deliveryNumbers.length ? (
+                order.deliveryNumbers.map((number, index) => (
+                  <span key={number}>
+                    {index > 0 ? ', ' : null}
+                    <DocumentNumberLink
+                      side="customer"
+                      documentType="Delivery"
+                      documentNumber={number}
+                      className="font-mono text-[#014582]"
+                    />
+                  </span>
+                ))
+              ) : (
+                '—'
+              )}
             </span>
           </div>
           <div className="flex justify-between gap-2">
             <span className="text-gray-500">Invoices</span>
-            <span className="font-semibold text-gray-800 text-right">
-              {order.invoiceNumbers.length ? order.invoiceNumbers.join(', ') : '—'}
+            <span className="font-semibold text-right">
+              {order.invoiceNumbers.length ? (
+                order.invoiceNumbers.map((number, index) => (
+                  <span key={number}>
+                    {index > 0 ? ', ' : null}
+                    <DocumentNumberLink
+                      side="customer"
+                      documentType="Invoice"
+                      documentNumber={number}
+                      className="font-mono text-[#014582]"
+                    />
+                  </span>
+                ))
+              ) : (
+                '—'
+              )}
             </span>
           </div>
           <div className="flex justify-between gap-2">

@@ -2,8 +2,9 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Undo2, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -38,13 +39,14 @@ interface WizardState {
 
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 
-export function SalesReturnsPage() {
+function SalesReturnsPageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const [returns, setReturns] = useState<ReturnModel[]>([]);
   const [filteredReturns, setFilteredReturns] = useState<ReturnModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -1706,6 +1708,14 @@ function ConfirmationModal({
 }
 
 /** Next.js route shell — real UI mounts via SalesViewHost. */
+export function SalesReturnsPage() {
+  return (
+    <Suspense fallback={null}>
+      <SalesReturnsPageInner />
+    </Suspense>
+  );
+}
+
 export default function SalesRoutePlaceholder() {
   return null;
 }

@@ -16,6 +16,7 @@ export interface GoodsReceivingModel {
   currency?: ReceivingCurrency | null;
   location?: { name: string; address?: string | null } | null;
   purchaseOrder?: {
+    orderNumber?: string | null;
     currency?: ReceivingCurrency | null;
     location?: { name: string; address?: string | null } | null;
   } | null;

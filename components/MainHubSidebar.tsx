@@ -96,7 +96,7 @@ export function MainHubSidebar({ activePath = '/dashboard' }: { activePath?: str
         },
         {
           icon: <Warehouse className="w-5 h-5" />,
-          label: 'Inventory',
+          label: 'Stock',
           path: '/warehouse/dashboard',
           show: isAdmin || hasModuleAccess('warehouse'),
         },

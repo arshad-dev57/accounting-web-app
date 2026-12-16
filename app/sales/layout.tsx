@@ -55,14 +55,14 @@ import { useCompanyBusinessConfig } from '../../lib/company-business-config';
 // ============================================================
 
 function useSalesTopGroups(): ModuleTopNavGroup[] {
-  const { hasSubPageAccess, hasModuleAccess, hasPermission, isAdmin } = usePermissions();
+  const { hasSubPageAccess, isAdmin } = usePermissions();
   const { showInstallmentSalesUi } = useCompanyBusinessConfig();
   const salesPages = [
     { path: '/sales/dashboard', label: 'Sales Dashboard', permission: 'dashboard' },
-    { path: '/sales/reports', label: 'Sales Reports', permission: 'dashboard' },
+    { path: '/sales/reports', label: 'Sales Reports', permission: 'reports' },
     { path: '/sales/products', label: 'Products', permission: 'products' },
-    { path: '/sales/salespersons', label: 'Salespersons', permission: 'customers' },
-    { path: '/sales/quotations', label: 'Quotations', permission: 'orders' },
+    { path: '/sales/salespersons', label: 'Salespersons', permission: 'salespersons' },
+    { path: '/sales/quotations', label: 'Quotations', permission: 'quotations' },
     { path: '/sales/orders', label: 'Sales Orders', permission: 'orders' },
     { path: '/sales/customers', label: 'Customers', permission: 'customers' },
     { path: '/sales/deliveries', label: 'Sales Deliveries', permission: 'deliveries' },
@@ -70,10 +70,10 @@ function useSalesTopGroups(): ModuleTopNavGroup[] {
     ...(showInstallmentSalesUi
       ? [{ path: '/sales/installments', label: 'Installments', permission: 'invoices' as const }]
       : []),
-    { path: '/sales/sales-payment', label: 'Sales Payments', permission: 'sales-payments' },
+    { path: '/sales/sales-payment', label: 'Sales Payments', permission: 'payments' },
   ];
   const returnsRefundsPages = [
-    { path: '/sales/returns', label: 'Sales Returns', permission: 'sales-returns' },
+    { path: '/sales/returns', label: 'Sales Returns', permission: 'returns' },
     { path: '/sales/refunds', label: 'Sales Refunds', permission: 'refunds' },
   ];
   const settingsPages = [
@@ -82,23 +82,11 @@ function useSalesTopGroups(): ModuleTopNavGroup[] {
       : []),
     { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
     { path: '/settings/currency', label: 'Currency', permission: 'currency' },
-    { path: '/settings/sales-layout', label: 'Sales Layout', permission: 'settings' },
-    { path: '/settings/pdf-reports', label: 'PDF Reports', permission: 'settings' },
-    { path: '/settings/quotation-design', label: 'Quotation Design', permission: 'settings' },
+    { path: '/settings/reports-layout?tab=sales', label: 'Reports Layout', permission: 'settings' },
     { path: '/sales/settings', label: 'Sales Settings', permission: 'settings' },
   ];
   const allowSales = (page: { permission: string }) => {
     if (isAdmin) return true;
-    if (page.permission === 'customers') {
-      return (
-        hasSubPageAccess('sales', 'customers') ||
-        hasSubPageAccess('sales', 'orders') ||
-        hasPermission('sales-customers') ||
-        hasPermission('customers') ||
-        hasPermission('warehouse-customers') ||
-        hasModuleAccess('sales')
-      );
-    }
     return hasSubPageAccess('sales', page.permission);
   };
   const allowSettings = (page: { path: string; permission: string }) => {
@@ -115,7 +103,7 @@ function useSalesTopGroups(): ModuleTopNavGroup[] {
 function SalesSidebar() {
   const pathname = usePathname();
   const { collapsed } = useSidebarCollapsed();
-  const { hasSubPageAccess, hasModuleAccess, hasPermission, isAdmin } = usePermissions();
+  const { hasSubPageAccess, hasModuleAccess, isAdmin } = usePermissions();
   const { showInstallmentSalesUi } = useCompanyBusinessConfig();
   
   const [expandedSections, setExpandedSections] = React.useState({
@@ -131,16 +119,18 @@ function SalesSidebar() {
     }));
   };
 
-  const isActive = (path: string) =>
-    pathname === path || Boolean(pathname?.startsWith(path + '/'));
+  const isActive = (path: string) => {
+    const base = path.split('?')[0];
+    return pathname === base || Boolean(pathname?.startsWith(base + '/'));
+  };
 
-  // Permission mapping for sales sub-pages
+  // Permission mapping aligned with RBAC catalog (sales.*)
   const salesPages = [
     { path: '/sales/dashboard', label: 'Sales Dashboard', permission: 'dashboard' },
-    { path: '/sales/reports', label: 'Sales Reports', permission: 'dashboard' },
+    { path: '/sales/reports', label: 'Sales Reports', permission: 'reports' },
     { path: '/sales/products', label: 'Products', permission: 'products' },
-    { path: '/sales/salespersons', label: 'Salespersons', permission: 'customers' },
-    { path: '/sales/quotations', label: 'Quotations', permission: 'orders' },
+    { path: '/sales/salespersons', label: 'Salespersons', permission: 'salespersons' },
+    { path: '/sales/quotations', label: 'Quotations', permission: 'quotations' },
     { path: '/sales/orders', label: 'Sales Orders', permission: 'orders' },
     { path: '/sales/customers', label: 'Customers', permission: 'customers' },
     { path: '/sales/deliveries', label: 'Sales Deliveries', permission: 'deliveries' },
@@ -148,11 +138,11 @@ function SalesSidebar() {
     ...(showInstallmentSalesUi
       ? [{ path: '/sales/installments', label: 'Installments', permission: 'invoices' as const }]
       : []),
-    { path: '/sales/sales-payment', label: 'Sales Payments', permission: 'sales-payments' },
+    { path: '/sales/sales-payment', label: 'Sales Payments', permission: 'payments' },
   ];
 
   const returnsRefundsPages = [
-    { path: '/sales/returns', label: 'Sales Returns', permission: 'sales-returns' },
+    { path: '/sales/returns', label: 'Sales Returns', permission: 'returns' },
     { path: '/sales/refunds', label: 'Sales Refunds', permission: 'refunds' },
   ];
 
@@ -162,26 +152,12 @@ function SalesSidebar() {
       : []),
     { path: '/tax', label: 'Tax Compliance', permission: 'settings' },
     { path: '/settings/currency', label: 'Currency', permission: 'currency' },
-    { path: '/settings/sales-layout', label: 'Sales Layout', permission: 'settings' },
-    { path: '/settings/pdf-reports', label: 'PDF Reports', permission: 'settings' },
-    { path: '/settings/quotation-design', label: 'Quotation Design', permission: 'settings' },
+    { path: '/settings/reports-layout?tab=sales', label: 'Reports Layout', permission: 'settings' },
     { path: '/sales/settings', label: 'Sales Settings', permission: 'settings' },
   ];
 
-  // Filter pages based on permissions
-  // Customers are core to sales — show if user has sales-customers OR sales module/orders access
   const filteredSalesPages = salesPages.filter((page) => {
     if (isAdmin) return true;
-    if (page.permission === 'customers') {
-      return (
-        hasSubPageAccess('sales', 'customers') ||
-        hasSubPageAccess('sales', 'orders') ||
-        hasPermission('sales-customers') ||
-        hasPermission('customers') ||
-        hasPermission('warehouse-customers') ||
-        hasModuleAccess('sales')
-      );
-    }
     return hasSubPageAccess('sales', page.permission);
   });
   
@@ -329,8 +305,7 @@ function SalesSidebar() {
                   'settings': <Settings className="w-4 h-4" />,
                   '*': <CreditCard className="w-4 h-4" />,
                 };
-                const isPdf = page.path.includes('pdf-reports');
-                const isQuotationDesign = page.path.includes('quotation-design');
+                const isReportsLayout = page.path.includes('reports-layout');
                 const isTax = page.path === '/tax';
                 
                 return (
@@ -343,7 +318,7 @@ function SalesSidebar() {
                       isActive(page.path) ? 'text-white bg-[#014582] shadow-md shadow-[#014582]/30 font-semibold' : 'text-white/70 hover:text-white hover:bg-white/5'
                     }`}
                   >
-                    {isTax ? <Scale className="w-4 h-4" /> : (isPdf || isQuotationDesign) ? <FileText className="w-4 h-4" /> : (iconMap[page.permission] || <Settings className="w-4 h-4" />)}
+                    {isTax ? <Scale className="w-4 h-4" /> : isReportsLayout ? <FileText className="w-4 h-4" /> : (iconMap[page.permission] || <Settings className="w-4 h-4" />)}
                     <span className="sidebar-expanded-only">{page.label}</span>
                   </Link>
                 );

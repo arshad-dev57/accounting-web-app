@@ -209,6 +209,8 @@ export function mapInvoiceToDocument(invoice: SalesInvoice): SalesDocument {
   ];
   if (text(invoice.orderNumber))
     meta.push({ label: 'Sales Order', value: text(invoice.orderNumber) });
+  if (text(invoice.jobCardNumber))
+    meta.push({ label: 'Job Card', value: text(invoice.jobCardNumber) });
   if (text(invoice.deliveryNumber))
     meta.push({ label: 'Delivery Note', value: text(invoice.deliveryNumber) });
 

@@ -49,8 +49,14 @@ export interface PurchaseInvoiceModel {
   } | null;
   purchaseOrderId?: string;
   purchaseOrderNumber?: string;
+  purchaseOrder?: { orderNumber?: string | null } | null;
   goodsReceivingId?: string;
   grnNumber?: string;
+  goodsReceiving?: {
+    grnNumber?: string | null;
+    purchaseOrderNumber?: string | null;
+    purchaseOrderNumbers?: string | null;
+  } | null;
   sourceSummary?: string;
   sources?: Array<{
     id: string;
@@ -58,6 +64,12 @@ export interface PurchaseInvoiceModel {
     sourceNumber: string;
     goodsReceivingId?: string;
     purchaseOrderId?: string;
+    purchaseOrder?: { orderNumber?: string | null } | null;
+    goodsReceiving?: {
+      grnNumber?: string | null;
+      purchaseOrderNumber?: string | null;
+      purchaseOrderNumbers?: string | null;
+    } | null;
   }>;
   invoiceDate: string;
   dueDate: string;

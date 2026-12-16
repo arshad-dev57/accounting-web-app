@@ -2,10 +2,13 @@
 import { apiClient } from '../../lib/api-client';
 
 export interface StockMovement {
+  id?: string;
   _id?: string;
   productId: string;
   productName: string;
-  type: 'stock_in' | 'stock_out';
+  type: 'stock_in' | 'stock_out' | string;
+  /** Canonical ERP movement: OPENING_BALANCE, PURCHASE_RECEIPT, SALES_DELIVERY, etc. */
+  movementType?: string | null;
   quantity: number;
   previousStock: number;
   newStock: number;
@@ -21,10 +24,14 @@ export interface StockMovement {
   supplierName?: string;
   customerName?: string;
   reference?: string;
+  purchaseId?: string | null;
+  importBatchId?: string | null;
   status: 'Completed' | 'Pending' | 'Cancelled';
   notes?: string;
   batchNumber?: string;
   locationId?: string;
+  fromLocationId?: string | null;
+  toLocationId?: string | null;
   unitCost?: number;
   totalValue?: number;
   uom?: string;
@@ -35,6 +42,7 @@ export interface StockMovement {
   };
   createdAt?: string;
   updatedAt?: string;
+  product?: { id?: string; name?: string; sku?: string };
 }
 
 export interface StockMovementResponse {

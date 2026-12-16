@@ -284,13 +284,24 @@ export default function GeneralLedgerPage() {
   };
 
   const formatDate = (date: string) => {
-    return new Date(date).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
+    if (!date) return '—';
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
   };
 
-  const getStatusColor = (entry: LedgerEntry) => {
-    if (entry.debit > 0) return 'text-green-600';
-    if (entry.credit > 0) return 'text-red-600';
-    return 'text-gray-400';
+  const journalLabel = (entry: LedgerEntry) => {
+    const num = String(entry.entryNumber || '').trim();
+    if (num) return num;
+    if (entry.journalId) return `JE-${String(entry.journalId).slice(0, 8)}`;
+    return '—';
+  };
+
+  const displayReference = (ref?: string) => {
+    const raw = String(ref || '').trim();
+    if (!raw) return '—';
+    // Hide internal stock-movement UUID suffixes: "MFGWO-0010 | SM:<uuid>"
+    return raw.replace(/\s*\|\s*SM:[0-9a-f-]{8,}$/i, '').trim() || raw;
   };
 
   // ─── RENDER ──────────────────────────────────────────────────
@@ -459,7 +470,7 @@ export default function GeneralLedgerPage() {
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">
                 <th className="text-left px-3 md:px-6 py-2 md:py-3 text-[10px] md:text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
-                <th className="text-left px-3 md:px-6 py-2 md:py-3 text-[10px] md:text-xs font-semibold text-gray-500 uppercase tracking-wider hidden sm:table-cell">Journal ID</th>
+                <th className="text-left px-3 md:px-6 py-2 md:py-3 text-[10px] md:text-xs font-semibold text-gray-500 uppercase tracking-wider hidden sm:table-cell">Journal Entry</th>
                 <th className="text-left px-3 md:px-6 py-2 md:py-3 text-[10px] md:text-xs font-semibold text-gray-500 uppercase tracking-wider">Account</th>
                 <th className="text-left px-3 md:px-6 py-2 md:py-3 text-[10px] md:text-xs font-semibold text-gray-500 uppercase tracking-wider hidden md:table-cell">Reference</th>
                 <th className="text-left px-3 md:px-6 py-2 md:py-3 text-[10px] md:text-xs font-semibold text-gray-500 uppercase tracking-wider hidden lg:table-cell">Description</th>
@@ -499,7 +510,7 @@ export default function GeneralLedgerPage() {
                       </td>
                       <td className="px-3 md:px-6 py-2 md:py-3 hidden sm:table-cell">
                         <span className="text-[10px] md:text-xs font-mono font-semibold text-[#014582] bg-[#014582]/10 px-1.5 md:px-2 py-0.5 rounded">
-                          {entry.entryNumber || (entry.journalId ? `JE-${entry.journalId.substring(0, 6)}` : '-')}
+                          {journalLabel(entry)}
                         </span>
                       </td>
                       <td className="px-3 md:px-6 py-2 md:py-3">
@@ -516,7 +527,9 @@ export default function GeneralLedgerPage() {
                         </div>
                       </td>
                       <td className="px-3 md:px-6 py-2 md:py-3 hidden md:table-cell">
-                        <p className="text-xs md:text-sm text-gray-500">{entry.reference || '-'}</p>
+                        <p className="text-xs md:text-sm text-gray-500 truncate max-w-[160px]" title={entry.reference || undefined}>
+                          {displayReference(entry.reference)}
+                        </p>
                       </td>
                       <td className="px-3 md:px-6 py-2 md:py-3 hidden lg:table-cell">
                         <p className="text-xs md:text-sm text-gray-600 truncate max-w-[200px]">{entry.description}</p>
@@ -702,6 +715,8 @@ export default function GeneralLedgerPage() {
           onClose={() => setViewingEntry(null)}
           formatCurrency={formatCurrency}
           formatDate={formatDate}
+          journalLabel={journalLabel}
+          displayReference={displayReference}
           getAccountTypeColor={getAccountTypeColor}
           getAccountIcon={getAccountIcon}
         />
@@ -719,6 +734,8 @@ function EntryDetailModal({
   onClose,
   formatCurrency,
   formatDate,
+  journalLabel,
+  displayReference,
   getAccountTypeColor,
   getAccountIcon
 }: any) {
@@ -726,6 +743,8 @@ function EntryDetailModal({
   const colorClass = getAccountTypeColor(entry.accountName);
   const isDebit = entry.debit > 0;
   const balancePositive = entry.balance >= 0;
+  const jeNumber = journalLabel(entry);
+  const refLabel = displayReference(entry.reference);
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 md:p-4">
@@ -741,10 +760,10 @@ function EntryDetailModal({
                 <span className="text-[10px] md:text-xs text-gray-400">{entry.accountCode}</span>
                 <span className="text-[10px] md:text-xs text-gray-400">•</span>
                 <span className="text-[10px] md:text-xs text-gray-500">{formatDate(entry.date)}</span>
-                {entry.reference && (
+                {refLabel !== '—' && (
                   <>
                     <span className="text-[10px] md:text-xs text-gray-400">•</span>
-                    <span className="text-[10px] md:text-xs text-gray-500">Ref: {entry.reference}</span>
+                    <span className="text-[10px] md:text-xs text-gray-500">Ref: {refLabel}</span>
                   </>
                 )}
               </div>
@@ -759,7 +778,7 @@ function EntryDetailModal({
           {/* Description */}
           <div className="mb-4">
             <p className="text-[10px] md:text-xs text-gray-400 font-medium">Description</p>
-            <p className="text-sm md:text-base text-gray-800 mt-1">{entry.description}</p>
+            <p className="text-sm md:text-base text-gray-800 mt-1">{entry.description || '—'}</p>
           </div>
 
           {/* Amounts */}
@@ -780,19 +799,34 @@ function EntryDetailModal({
 
           {/* Balance */}
           <div className="bg-gray-50 rounded-xl p-3 md:p-4">
-            <p className="text-[10px] md:text-xs text-gray-500">Balance</p>
+            <p className="text-[10px] md:text-xs text-gray-500">Running Balance</p>
             <p className={`text-lg md:text-xl font-bold ${balancePositive ? 'text-green-600' : 'text-red-600'}`}>
               {formatCurrency(entry.balance)}
             </p>
           </div>
 
           {/* Meta Info */}
-          {entry.journalId && (
-            <div className="border-t border-gray-100 pt-4 mt-4">
+          <div className="border-t border-gray-100 pt-4 mt-4 space-y-3">
+            <div>
               <p className="text-[10px] md:text-xs text-gray-400 font-medium">Journal Entry</p>
-              <p className="text-sm md:text-base text-gray-800 mt-1">JE-{entry.journalId}</p>
+              <p className="text-sm md:text-base font-semibold text-[#014582] mt-1 font-mono">{jeNumber}</p>
             </div>
-          )}
+            {refLabel !== '—' && (
+              <div>
+                <p className="text-[10px] md:text-xs text-gray-400 font-medium">Reference</p>
+                <p className="text-sm md:text-base text-gray-800 mt-1">{refLabel}</p>
+              </div>
+            )}
+            {jeNumber && jeNumber !== '—' && (
+              <Link
+                href={`/accounting/journal-entries`}
+                className="inline-flex items-center gap-1.5 text-xs md:text-sm font-medium text-[#014582] hover:underline"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Open Journal Entries
+              </Link>
+            )}
+          </div>
         </div>
       </div>
     </div>

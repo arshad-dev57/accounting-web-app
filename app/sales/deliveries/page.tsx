@@ -2,8 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useCallback, useEffect, useMemo } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { 
   Plus, Search, RefreshCw, Truck, Clock, 
   CheckCircle, Loader2, X, ChevronDown, Eye, Trash2, Edit3, Save, FileText, Printer, Download
@@ -41,8 +41,9 @@ const pill = (map: Record<string, string>, val: string) =>
 
 const STATUS_OPTIONS = ['all', 'Pending', 'Partially Delivered', 'Delivered'];
 
-export function DeliveriesPage() {
+function DeliveriesPageInner() {
   const router = useRouter();
+  const routedSearch = useSearchParams().get('search') || '';
   const { formatAmount } = useCurrency();
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [loading, setLoading] = useState(false);
@@ -58,7 +59,7 @@ export function DeliveriesPage() {
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
 
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [statusFilter, setStatusFilter] = useState('all');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [draftPeriod, setDraftPeriod] = useState<PeriodValue>(makePeriodValue);
@@ -989,6 +990,14 @@ function DeliveryDetailModal({
 }
 
 /** Next.js route shell — real UI mounts via SalesViewHost. */
+export function DeliveriesPage() {
+  return (
+    <Suspense fallback={null}>
+      <DeliveriesPageInner />
+    </Suspense>
+  );
+}
+
 export default function SalesRoutePlaceholder() {
   return null;
 }

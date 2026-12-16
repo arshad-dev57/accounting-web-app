@@ -43,6 +43,7 @@ const ICON_MAP: Record<SettingsNavItem['iconKey'], React.ReactNode> = {
 
 const NO_SAVE_PATHS = new Set([
   '/settings/backup-restore',
+  '/settings/reports-layout',
   '/settings/pdf-reports',
   '/settings/purchase-layout',
   '/settings/balance-sheet-layout',
