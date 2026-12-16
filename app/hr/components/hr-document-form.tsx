@@ -1148,24 +1148,21 @@ export function HrDocumentFields({
 
   // No Tab Breaks → show every field. Mixed header+tabs (Job Card) → header
   // above the bar, active tab body below. All-tab docs (BOM) → tab body only.
-  const fieldsForTab = tabs.length
-    ? visible.filter((field) => field.tab === activeTab)
-    : visible;
+  const gridProps = {
+    values,
+    setValue,
+    optionsByTarget,
+    errors,
+    disabled,
+    columns,
+    allowQuickCreate,
+    onLinkOptionCreated,
+  };
 
   return (
     <div className="space-y-4">
       {headerFields.length > 0 && tabs.length > 0 ? (
-        <FieldGrid
-          fields={headerFields}
-          values={values}
-          setValue={setValue}
-          optionsByTarget={optionsByTarget}
-          errors={errors}
-          disabled={disabled}
-          columns={columns}
-          allowQuickCreate={allowQuickCreate}
-          onLinkOptionCreated={onLinkOptionCreated}
-        />
+        <FieldGrid fields={headerFields} {...gridProps} />
       ) : null}
       {tabs.length > 1 || (tabs.length === 1 && headerFields.length > 0) ? (
         <div className="flex flex-wrap gap-1 border-b border-[#e2e2e2]">
@@ -1185,17 +1182,15 @@ export function HrDocumentFields({
           ))}
         </div>
       ) : null}
-      <FieldGrid
-        fields={fieldsForTab}
-        values={values}
-        setValue={setValue}
-        optionsByTarget={optionsByTarget}
-        errors={errors}
-        disabled={disabled}
-        columns={columns}
-        allowQuickCreate={allowQuickCreate}
-        onLinkOptionCreated={onLinkOptionCreated}
-      />
+      {tabs.length === 0 ? (
+        <FieldGrid fields={visible} {...gridProps} />
+      ) : (
+        tabs.map((tab) => (
+          <div key={tab} hidden={tab !== activeTab}>
+            <FieldGrid fields={visible.filter((field) => field.tab === tab)} {...gridProps} />
+          </div>
+        ))
+      )}
     </div>
   );
 }

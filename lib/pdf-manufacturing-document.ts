@@ -1,4 +1,4 @@
-import { generateCommercialReportLayout } from './pdf-commercial-report';
+import { generateCommercialReportLayout, type CommercialBlock } from './pdf-commercial-report';
 import {
   generateSalesTaxInvoicePdf,
   prepareSalesTaxInput,
@@ -26,6 +26,8 @@ export type MfgPrintSpec = {
   totalValue: string;
   /** Internal reports omit the signature block so the last page is not left blank. */
   showSignature?: boolean;
+  /** Sales letterhead stays; these sections replace the single item table. */
+  blocks?: CommercialBlock[];
 };
 
 function text(value: unknown) {
@@ -81,21 +83,158 @@ export function workOrderPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
   };
 }
 
+function readable(value: unknown) {
+  const raw = text(value);
+  if (!raw || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) return '';
+  return raw;
+}
+
+function amount(value: unknown) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '0';
+  return Number.isInteger(n) ? String(n) : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+function qtyText(value: unknown, unit?: string) {
+  return [amount(value), unit].filter(Boolean).join(' ');
+}
+
+function clockText(value: unknown) {
+  if (!value) return '';
+  const raw = String(value);
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return text(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw) || /T00:00:00(\.000)?Z$/.test(raw)) {
+    return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  }
+  return date.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function postedOn(value: unknown) {
+  const raw = text(value);
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return raw;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+function durationText(minutes: unknown) {
+  const n = Number(minutes);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const hours = Math.floor(n / 60);
+  const mins = Math.round(n % 60);
+  if (hours && mins) return `${hours}h ${mins}m`;
+  if (hours) return `${hours}h`;
+  return `${mins}m`;
+}
+
+function timeLogRows(row: Record<string, unknown>) {
+  const operator = labelOf(row, 'employeeId');
+  const logs = Array.isArray(row.timeLogs) ? row.timeLogs : [];
+  const rows = logs.map((line) => {
+    const log = line as Record<string, unknown>;
+    return [
+      readable(log.employee) || readable(log.employeeName) || operator || '—',
+      clockText(log.fromTime) || '—',
+      clockText(log.toTime) || '—',
+      durationText(log.timeInMins) || '—',
+    ];
+  });
+  if (rows.length) return rows;
+  if (row.startTime || row.endTime || row.totalTimeInMins || operator) {
+    return [[
+      operator || '—',
+      clockText(row.startTime) || '—',
+      clockText(row.endTime) || '—',
+      durationText(row.totalTimeInMins) || '—',
+    ]];
+  }
+  return [];
+}
+
 export function jobCardPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
   const item = text(row.itemName) || labelOf(row, 'finishedGood') || labelOf(row, 'productionItem');
+  const unit = text(row.stockUom);
   const materials = Array.isArray(row.items) ? row.items : [];
-  const rows = materials.length
-    ? materials.map((line) => {
-        const material = line as Record<string, unknown>;
-        return [
-          text(material.itemName) || text(material.itemCode),
-          text(material.uom),
-          text(material.requiredQty ?? 0),
-          text(material.transferredQty ?? 0),
-          text(material.consumedQty ?? 0),
-        ];
-      })
-    : [[item, text(row.stockUom), text(row.plannedQuantity), text(row.transferredQty ?? 0), text(row.completedQuantity ?? 0)]];
+  const planned = row.plannedQuantity;
+  const completed = row.completedQuantity;
+  const rejected = row.rejectedQuantity;
+  const pending = row.pendingQty != null ? row.pendingQty : Math.max(0, Number(planned) - Number(completed) || 0);
+  const materialRows = materials.map((line, index) => {
+    const material = line as Record<string, unknown>;
+    const lineUnit = text(material.uom) || unit;
+    return [
+      String(index + 1),
+      text(material.itemName) || readable(material.itemCode) || 'Material',
+      readable(material.specification) || readable(material.description) || '—',
+      qtyText(material.requiredQty, lineUnit),
+      qtyText(material.transferredQty, lineUnit),
+    ];
+  });
+  const workOrder = labelOf(row, 'productionOrderId');
+  const salesOrder = labelOf(row, 'salesOrderReference');
+  const template = text(row.qualityInspectionTemplate);
+  const inspection = readable(row.qualityInspection);
+  const operator = labelOf(row, 'employeeId');
+  const blocks: CommercialBlock[] = [
+    {
+      kind: 'refs',
+      rows: [
+        ['Job Card No', text(row.workOrderNumber) || '—', 'Work Order No', workOrder || '—'],
+        ['Sales Order No', salesOrder || '—', 'Date', postedOn(row.postingDate || row.createdAt) || '—'],
+      ],
+    },
+    {
+      kind: 'pair',
+      leftTitle: 'Job Information',
+      left: [
+        ['Product', item || '—'],
+        ['Operation', text(row.operationName) || '—'],
+        ['Workstation', labelOf(row, 'workCenterId') || '—'],
+        ['Status', text(row.status) || '—'],
+      ],
+      rightTitle: 'Production Summary',
+      right: [
+        ['Planned', qtyText(planned, unit) || '—'],
+        ['Completed', qtyText(completed, unit) || '—'],
+        ['Rejected', qtyText(rejected, unit) || '—'],
+        ['Pending', qtyText(pending, unit) || '—'],
+      ],
+    },
+    {
+      kind: 'table',
+      title: 'Materials for this operation',
+      columns: ['No', 'Material / Item', 'Specification', 'Planned Qty', 'Issued Qty'],
+      rows: materialRows,
+    },
+    {
+      kind: 'table',
+      title: 'Time Log',
+      columns: ['Operator', 'Start', 'Finish', 'Worked Time'],
+      rows: timeLogRows(row),
+    },
+    {
+      kind: 'split',
+      leftTitle: 'Quality',
+      left: [
+        template ? `Template: ${template}` : 'Template: —',
+        inspection ? `Inspection: ${inspection}` : 'No inspection recorded',
+      ],
+      rightTitle: 'QC result',
+      right: ['Pending'],
+    },
+    ...(text(row.notes) ? [{
+      kind: 'table' as const,
+      title: 'Notes',
+      columns: ['Notes'],
+      rows: [[text(row.notes)]],
+    }] : []),
+    {
+      kind: 'signatures',
+      labels: ['Prepared by', 'Operator Signature', 'QC Signature', 'Supervisor Approval'],
+      notes: [postedOn(row.postingDate || row.createdAt), operator, '', ''],
+    },
+  ];
   return {
     title: 'Job Card',
     numberLabel: 'Job Card No',
@@ -104,28 +243,16 @@ export function jobCardPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
     status: text(row.status),
     partyLabel: 'Item to manufacture',
     partyName: item || 'Item',
-    partyDetails: filled([
-      ['Operation', text(row.operationName)],
-      ['Workstation', labelOf(row, 'workCenterId')],
-    ]).map(([label, value]) => `${label}: ${value}`).join('\n'),
-    links: filled([
-      ['Sales Order', labelOf(row, 'salesOrderReference')],
-    ]),
-    metadata: filled([
-      ['For Qty', text(row.plannedQuantity)],
-      ['Completed', text(row.completedQuantity)],
-      ['Source warehouse', labelOf(row, 'sourceWarehouse')],
-      ['WIP warehouse', labelOf(row, 'wipWarehouse')],
-      ['Target warehouse', labelOf(row, 'targetWarehouse')],
-      ['Status', text(row.status)],
-    ]),
-    columns: materials.length
-      ? ['Item', 'UOM', 'Required', 'Transferred', 'Consumed']
-      : ['Item', 'UOM', 'Qty', 'Transferred', 'Completed'],
-    rows,
+    partyDetails: '',
+    links: [],
+    metadata: [],
+    columns: ['No', 'Material / Item', 'Specification', 'Planned Qty', 'Issued Qty'],
+    rows: materialRows,
     notes: text(row.notes),
     totalLabel: 'Qty To Manufacture',
-    totalValue: text(row.plannedQuantity),
+    totalValue: qtyText(planned, unit),
+    showSignature: false,
+    blocks,
   };
 }
 
@@ -263,6 +390,37 @@ export async function generateManufacturingPdf(spec: MfgPrintSpec, companyInfo?:
     input.supplier.strn && `STRN ${input.supplier.strn}`,
     input.supplier.ntn && `NTN ${input.supplier.ntn}`,
   ].filter(Boolean).join('\n');
+
+  const reportLayout = layout === 'sales_tax' ? 'procurement' : layout;
+  if (spec.blocks?.length) {
+    return generateCommercialReportLayout(reportLayout, {
+      title: spec.title,
+      number: [spec.numberLabel, spec.number || '—'],
+      date: ['Date', dateText(spec.date)],
+      status: spec.status,
+      company: input.supplier.name,
+      companyAddress,
+      department: 'Manufacturing',
+      partyLabel: spec.partyLabel,
+      supplier: '',
+      supplierDetails: '',
+      metadata: [],
+      links: spec.links || [],
+      terms: [],
+      table,
+      totals: [],
+      totalLabel: '',
+      totalValue: '',
+      noteLabel: 'Notes',
+      notes: spec.notes || '',
+      logo: showLogo ? input.logo : undefined,
+      signature: input.signature,
+      showSignature: false,
+      showPageNumbers: branding.showPageNumbers,
+      footerText: branding.footerText,
+      blocks: spec.blocks,
+    });
+  }
 
   if (layout === 'sales_tax') {
     return generateSalesTaxInvoicePdf({

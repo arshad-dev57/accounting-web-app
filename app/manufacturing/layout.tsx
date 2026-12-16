@@ -13,6 +13,7 @@ import { usePathname } from 'next/navigation';
 import { MfgNavProvider, useMfgNav } from '@/lib/mfg-nav-context';
 import { isTextileWeavingCompany, useCompanyOptional } from '@/lib/company-context';
 import { MfgSidebar } from './nav';
+import { MfgPaneHost } from './mfg-pane-host';
 
 const LAST_WORKSPACE_KEY = 'bisonstechs_mfg_last_workspace';
 
@@ -87,7 +88,7 @@ function ManufacturingShell({ children }: { children: React.ReactNode }) {
       topGroups={topGroups}
       contentClassName="flex-1 p-6"
     >
-      {children}
+      <MfgPaneHost>{children}</MfgPaneHost>
     </ModuleChrome>
   );
 }

@@ -21,6 +21,7 @@ import {
   type MfgReportResult
 } from '@/lib/mfg-workspace-service';
 import { useMfgNav } from '@/lib/mfg-nav-context';
+import { useMfgPaneReady } from '@/lib/mfg-pane';
 import { manufacturingReportSpec } from '@/lib/pdf-manufacturing-document';
 import { PDFService } from '@/lib/pdf-service';
 
@@ -103,10 +104,18 @@ function defaultFilterValues(defs: MfgReportFilterDef[]): Record<string, unknown
   return out;
 }
 
-export default function MfgReportPage() {
+export default function MfgReportPage({
+  workspaceSlug: workspaceProp,
+  reportName: reportProp,
+  paneKey = '',
+}: {
+  workspaceSlug?: string;
+  reportName?: string;
+  paneKey?: string;
+} = {}) {
   const params = useParams<{ workspace: string; report: string }>();
-  const workspaceSlug = params?.workspace || '';
-  const reportName = params?.report || '';
+  const workspaceSlug = workspaceProp ?? params?.workspace ?? '';
+  const reportName = reportProp ?? params?.report ?? '';
   const { workspace } = useMfgNav();
   const ws = useMemo(() => workspace(workspaceSlug), [workspace, workspaceSlug]);
 
@@ -118,6 +127,8 @@ export default function MfgReportPage() {
   const [error, setError] = useState('');
   const [hoursDialog, setHoursDialog] = useState<{ message: string; path: string } | null>(null);
   const [printing, setPrinting] = useState(false);
+
+  useMfgPaneReady(paneKey, !loading && (Boolean(result) || Boolean(error)));
 
   const setFilter = (key: string, value: unknown) => {
     setFilterValues((prev) => ({ ...prev, [key]: value }));

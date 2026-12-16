@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
+import { useMfgPaneReady } from '@/lib/mfg-pane';
 import { Layers, Plus } from 'lucide-react';
 import { HRActionButton, HRCard, HRPage, HRStatusBadge, HRTable, HRTableCell, HRTableRow, HRToolbar } from '@/hr/ui';
 import { HrFilterBar } from '@/hr/components/hr-filter-bar';
@@ -53,12 +54,20 @@ function displayValue(row: MfgRow, column: string, descriptor: MfgDescriptor, op
   return typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
 }
 
-export default function MfgDocumentListPage() {
+export default function MfgDocumentListPage({
+  workspaceSlug: workspaceProp,
+  resource: resourceProp,
+  paneKey = '',
+}: {
+  workspaceSlug?: string;
+  resource?: string;
+  paneKey?: string;
+} = {}) {
   const params = useParams<{ workspace: string; document: string }>();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const workspaceSlug = params?.workspace || '';
-  const resource = params?.document || '';
+  const workspaceSlug = workspaceProp ?? params?.workspace ?? '';
+  const resource = resourceProp ?? params?.document ?? '';
   const { workspace } = useMfgNav();
 
   const ws = useMemo(() => workspace(workspaceSlug), [workspace, workspaceSlug]);
@@ -75,6 +84,8 @@ export default function MfgDocumentListPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [department, setDepartment] = useState('');
+
+  useMfgPaneReady(paneKey, !loading && (Boolean(descriptor) || Boolean(error)));
 
   const load = useCallback(async () => {
     setLoading(true);

@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { ClipboardList, RefreshCcw } from 'lucide-react';
 import { HRCard, HRPage, HRStatusBadge, HRTable, HRTableCell, HRTableRow } from '@/hr/ui';
 import { mfgWorkspaceService, type MfgRow } from '@/lib/mfg-workspace-service';
+import { useMfgPaneReady } from '@/lib/mfg-pane';
 
 const OPEN_STATUSES = new Set([
   'Open',
@@ -21,13 +22,21 @@ const OPEN_STATUSES = new Set([
   'Submitted'
 ]);
 
-export default function ShopFloorPage() {
+export default function ShopFloorPage({
+  workspaceSlug: workspaceProp,
+  paneKey = '',
+}: {
+  workspaceSlug?: string;
+  paneKey?: string;
+} = {}) {
   const params = useParams<{ workspace: string }>();
-  const workspaceSlug = params?.workspace || 'manufacturing';
+  const workspaceSlug = workspaceProp ?? params?.workspace ?? 'manufacturing';
   const [rows, setRows] = useState<MfgRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [view, setView] = useState<'open' | 'all'>('open');
+
+  useMfgPaneReady(paneKey, !loading);
 
   const load = useCallback(async () => {
     setLoading(true);

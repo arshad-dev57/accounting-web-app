@@ -10,6 +10,7 @@ import { ArrowRight, CircleAlert, ListChecks, RefreshCcw } from 'lucide-react';
 import { HRCard, HRPage, HRStatCard, HRStatusBadge } from '@/hr/ui';
 import { CHART_COLORS, HrChartCard } from '@/hr/components/hr-chart-card';
 import { useMfgNav } from '@/lib/mfg-nav-context';
+import { useMfgPaneReady } from '@/lib/mfg-pane';
 import {
   mfgWorkspaceService,
   type MfgDashboardPayload,
@@ -23,9 +24,15 @@ function ChartCard({ chart }: { chart: MfgDashboardPayload['chart'] }) {
   return <HrChartCard chart={chart} />;
 }
 
-export default function MfgWorkspaceHomePage() {
+export default function MfgWorkspaceHomePage({
+  workspaceSlug: workspaceProp,
+  paneKey = '',
+}: {
+  workspaceSlug?: string;
+  paneKey?: string;
+} = {}) {
   const params = useParams<{ workspace: string }>();
-  const slug = params?.workspace || '';
+  const slug = workspaceProp ?? params?.workspace ?? '';
   const { workspace: workspaceOf, nav, loading: navLoading } = useMfgNav();
   const ws = useMemo(() => workspaceOf(slug), [workspaceOf, slug]);
 
@@ -33,6 +40,8 @@ export default function MfgWorkspaceHomePage() {
   const [quickList, setQuickList] = useState<{ label: string; resource: string; rows: MfgRow[] } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+
+  useMfgPaneReady(paneKey, (!loading && (Boolean(data) || Boolean(error))) || (!navLoading && !ws));
 
   const load = useCallback(async () => {
     if (!ws) return;

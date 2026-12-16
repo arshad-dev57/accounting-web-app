@@ -16,6 +16,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { useMfgNav } from '@/lib/mfg-nav-context';
+import { useMfgPaneReady } from '@/lib/mfg-pane';
 import {
   emptyDashboard,
   manufacturingDashboardService,
@@ -36,15 +37,23 @@ function fmt(n: number | undefined | null) {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
-export default function MfgWorkspaceDashboardPage() {
+export default function MfgWorkspaceDashboardPage({
+  workspaceSlug: workspaceProp,
+  paneKey = '',
+}: {
+  workspaceSlug?: string;
+  paneKey?: string;
+} = {}) {
   const params = useParams<{ workspace: string }>();
-  const slug = params?.workspace || '';
+  const slug = workspaceProp ?? params?.workspace ?? '';
   const { workspace: workspaceOf } = useMfgNav();
   const ws = useMemo(() => workspaceOf(slug), [workspaceOf, slug]);
 
   const [data, setData] = useState<MfgDashboardData>(emptyDashboard());
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+
+  useMfgPaneReady(paneKey, !loading);
 
   const load = useCallback(async () => {
     setLoading(true);

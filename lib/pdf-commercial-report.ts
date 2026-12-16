@@ -6,6 +6,13 @@ import type { ReportLayoutStyle } from './print-layout-options';
 
 type Pair = [label: string, value: string];
 
+export type CommercialBlock =
+  | { kind: 'refs'; rows: string[][] }
+  | { kind: 'pair'; leftTitle: string; left: Pair[]; rightTitle: string; right: Pair[] }
+  | { kind: 'table'; title: string; columns: string[]; rows: string[][] }
+  | { kind: 'split'; leftTitle: string; left: string[]; rightTitle: string; right: string[] }
+  | { kind: 'signatures'; labels: string[]; notes: string[] };
+
 export type CommercialReportLayoutInput = {
   title: string;
   number: Pair;
@@ -36,6 +43,8 @@ export type CommercialReportLayoutInput = {
   department?: string;
   partyLabel?: string;
   fbr?: Pick<SalesTaxInvoiceInput, 'invoiceNumber' | 'invoiceDate' | 'fbrInvoiceNumber'>;
+  /** Extra sections drawn in the sales layout, instead of the single item table. */
+  blocks?: CommercialBlock[];
 };
 
 export async function generateCommercialReportLayout(
@@ -92,6 +101,11 @@ export async function generateCommercialReportLayout(
     doc.line(margin, at, right, at);
   }
 
+  const boxed = {
+    fontSize: 10, textColor: '#181818', lineColor: rule, lineWidth: 0.2,
+    cellPadding: { top: padding, bottom: padding, left: 2.5, right: 2.5 }, valign: 'middle' as const,
+  };
+
   function table(options: UserOptions, gap = gapSize) {
     autoTable(doc, {
       startY: y,
@@ -106,6 +120,88 @@ export async function generateCommercialReportLayout(
       ...options,
     });
     y = (doc.lastAutoTable?.finalY ?? y) + gap;
+  }
+
+  function sideBySide(
+    left: { head: UserOptions['head']; body: UserOptions['body']; columnStyles?: UserOptions['columnStyles'] },
+    right: { head: UserOptions['head']; body: UserOptions['body']; columnStyles?: UserOptions['columnStyles'] },
+  ) {
+    const gap = 4;
+    const col = (inner - gap) / 2;
+    const start = y;
+    const paint = {
+      startY: start,
+      theme: (grid ? 'grid' : 'plain') as 'grid' | 'plain',
+      styles: boxed,
+      headStyles: { fillColor: shade, textColor: ink, fontStyle: 'bold' as const },
+      willDrawPage: paintPage,
+      pageBreak: 'avoid' as const,
+    };
+    autoTable(doc, { ...paint, margin: { left: margin, right: margin }, tableWidth: col, ...left });
+    const leftEnd = doc.lastAutoTable?.finalY ?? start;
+    autoTable(doc, {
+      ...paint,
+      margin: { left: margin + col + gap, right: margin },
+      tableWidth: col,
+      ...right,
+    });
+    y = Math.max(leftEnd, doc.lastAutoTable?.finalY ?? start) + 5;
+  }
+
+  function drawBlocks(blocks: CommercialBlock[]) {
+    for (const block of blocks) {
+      if (block.kind === 'refs') {
+        table({
+          body: block.rows,
+          styles: boxed,
+          columnStyles: { 0: { fontStyle: 'bold', cellWidth: 34 }, 2: { fontStyle: 'bold', cellWidth: 36 } },
+          pageBreak: 'avoid',
+        }, 5);
+      } else if (block.kind === 'pair') {
+        const rows = (pairs: Pair[]) => pairs.map(([label, value]) => [label, value || '—']);
+        sideBySide(
+          {
+            head: [[{ content: block.leftTitle, colSpan: 2 }]],
+            body: rows(block.left),
+            columnStyles: { 0: { fontStyle: 'bold', cellWidth: 32 } },
+          },
+          {
+            head: [[{ content: block.rightTitle, colSpan: 2 }]],
+            body: rows(block.right),
+            columnStyles: { 0: { fontStyle: 'bold', cellWidth: 32 }, 1: { halign: 'right' } },
+          },
+        );
+      } else if (block.kind === 'table') {
+        table({
+          head: [
+            [{ content: block.title, colSpan: block.columns.length, styles: { halign: 'left' } }],
+            block.columns,
+          ],
+          body: block.rows.length ? block.rows : [[{ content: '—', colSpan: block.columns.length }]],
+          styles: boxed,
+          showHead: 'firstPage',
+          columnStyles: Object.fromEntries(block.columns.flatMap((heading, index) =>
+            /qty|time|no\./i.test(heading) ? [[index, { halign: 'right' as const }]] : [])),
+        }, 5);
+      } else if (block.kind === 'split') {
+        const pad = Math.max(0, block.left.length - block.right.length);
+        sideBySide(
+          { head: [[block.leftTitle]], body: block.left.map((line) => [line]) },
+          { head: [[block.rightTitle]], body: [...block.right.map((line) => [line]), ...Array.from({ length: pad }, () => [' '])] },
+        );
+      } else if (block.kind === 'signatures') {
+        table({
+          head: [block.labels],
+          body: [block.notes.map((note) => note || ' ')],
+          showHead: 'firstPage',
+          pageBreak: 'avoid',
+          styles: { ...boxed, minCellHeight: 16, valign: 'bottom', fontSize: 9 },
+          headStyles: { halign: 'center', fillColor: shade, textColor: ink, fontStyle: 'bold' },
+          bodyStyles: { halign: 'left', valign: 'bottom' },
+          margin: { left: margin, right: margin, top: 12, bottom: 14 },
+        }, 4);
+      }
+    }
   }
 
   function tiles(pairs: Pair[], gap = gapSize, centered = false) {
@@ -135,23 +231,26 @@ export async function generateCommercialReportLayout(
   const supplierId = meta.find(([label]) => label === 'Supplier ID')?.[1];
   const gridMeta = meta.filter(([label]) => !['Supplier ID', 'Status'].includes(label));
   const combineGridTerms = Boolean(input.fbr && input.terms.length + gridMeta.length <= 3);
+  const custom = Boolean(input.blocks?.length);
 
   if (grid) {
     const brandBottom = text(input.company, margin, y + 2, 17, true, logo ? inner - 33 : inner);
     if (logo) await drawFittedLogo(doc, logo, right - 29, y - 5, 29, 12, 'right');
     y = Math.max(brandBottom + 7, 25);
     y = text(input.title, width / 2, y + 4, 25, true, inner, 'center') + 6;
-    const overview: Pair[] = [input.number, input.date, [input.totalLabel, input.totalValue]];
-    tiles(overview.filter(([, value]) => value), 8, true);
+    if (!custom) {
+      const overview: Pair[] = [input.number, input.date, [input.totalLabel, input.totalValue]];
+      tiles(overview.filter(([, value]) => value), 8, true);
+    }
     drawLinks();
-    if (supplier) {
+    if (!custom && supplier) {
       const procurementParty = [company, input.status].filter(Boolean).join('\n');
       const supplierParty = [supplier, supplierId ? `Supplier ID: ${supplierId}` : ''].filter(Boolean).join('\n');
       tiles([[input.department || 'Procurement', procurementParty], [input.partyLabel || 'Supplier', supplierParty]], addresses.length ? 0 : 7);
       tiles(addresses);
     }
-    if (combineGridTerms) tiles([...input.terms, ...gridMeta]);
-    else {
+    if (!custom && combineGridTerms) tiles([...input.terms, ...gridMeta]);
+    else if (!custom) {
       tiles(input.terms);
       if (gridMeta.length) tiles(gridMeta.slice(0, 3));
     }
@@ -200,6 +299,7 @@ export async function generateCommercialReportLayout(
       line(y, 0.45);
       drawLinks();
     }
+    if (!custom) {
     y += 6;
     const details = [
       ...(blue ? [input.number] : []), input.date, ...meta, ...(!blue ? input.terms : []),
@@ -227,16 +327,20 @@ export async function generateCommercialReportLayout(
       tiles(input.terms);
       line(y - 5);
     }
+    }
   }
 
-  if (grid && gridMeta.length > 3) {
+  if (custom && input.blocks) {
+    y += 4;
+    drawBlocks(input.blocks);
+  } else if (grid && gridMeta.length > 3) {
     table({ body: gridMeta.slice(3), columnStyles: { 0: { fontStyle: 'bold', cellWidth: 48 } } });
   }
-  table({
+  if (!custom) table({
     ...input.table,
     ...(!grid && !blue ? { bodyStyles: { lineColor: '#b5b5b5', lineWidth: { bottom: 0.2 } } } : {}),
   }, 5);
-  if (grid && input.schedule) {
+  if (!custom && grid && input.schedule) {
     table({
       head: [[{ content: 'Delivery Schedule', colSpan: 2 }]],
       body: [[input.schedule[1], input.shipTo?.[1] || '']],
@@ -246,15 +350,15 @@ export async function generateCommercialReportLayout(
     }, 5);
   }
 
-  if (!grid) line(y - 2);
-  const showNoteBesideTotals = blue && input.notes.length > 0 && input.notes.length <= 180
+  if (!custom && !grid) line(y - 2);
+  const showNoteBesideTotals = !custom && blue && input.notes.length > 0 && input.notes.length <= 180
     && y + 55 < height - 18;
   let noteEnd = y;
   if (showNoteBesideTotals) {
     noteEnd = text(input.noteLabel, margin, y + 4, 11, true, inner * 0.44);
     noteEnd = text(input.notes, margin, noteEnd + 3, 10, false, inner * 0.44);
   }
-  const totalRows = [...input.totals, [input.totalLabel, input.totalValue]].filter(([, value]) => value);
+  const totalRows = custom ? [] : [...input.totals, [input.totalLabel, input.totalValue]].filter(([, value]) => value);
   if (totalRows.length) table({
     tableWidth: inner * 0.53,
     margin: { left: right - inner * 0.53, right: margin, top: 15, bottom: 18 },
@@ -271,13 +375,13 @@ export async function generateCommercialReportLayout(
   }, 6);
 
   if (showNoteBesideTotals) y = Math.max(y, noteEnd + 4);
-  if (input.notes && !showNoteBesideTotals) table({
+  if (!custom && input.notes && !showNoteBesideTotals) table({
     head: [[input.noteLabel]], body: [[input.notes]], showHead: 'firstPage',
     pageBreak: input.notes.length < 300 ? 'avoid' : 'auto',
     headStyles: { fillColor: false, textColor: ink, fontStyle: 'bold', fontSize: 11 },
   }, 5);
 
-  if (input.showSignature) {
+  if (!custom && input.showSignature) {
     if (y + 23 > height - 18) {
       doc.addPage();
       paintPage();
