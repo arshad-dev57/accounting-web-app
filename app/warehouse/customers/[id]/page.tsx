@@ -45,7 +45,16 @@ import {
   type CustomerAccountOrder,
 } from '@/lib/customer-account';
 
-type TabKey = 'orders' | 'deliveries' | 'invoices' | 'payments' | 'ledger' | 'report' | 'info';
+type TabKey =
+  | 'orders'
+  | 'deliveries'
+  | 'invoices'
+  | 'payments'
+  | 'credits'
+  | 'income'
+  | 'ledger'
+  | 'report'
+  | 'info';
 
 type FilterMode = 'all' | 'month' | 'year' | 'custom';
 
@@ -484,11 +493,18 @@ export default function CustomerDetailPage() {
   }
 
   const customer = data.customer;
+  const creditNotes = data.creditNotes || [];
+  const incomes = data.incomes || [];
+  const incomeValue =
+    summary?.incomeValue ??
+    incomes.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   const tabItems: Array<{ key: TabKey; label: string; count?: number }> = [
     { key: 'orders', label: 'Orders', count: data.orders.length },
     { key: 'deliveries', label: 'Deliveries', count: data.deliveries.length },
     { key: 'invoices', label: 'Invoices', count: data.invoices.length },
     { key: 'payments', label: 'Payments', count: data.payments.length },
+    { key: 'credits', label: 'Credit Notes', count: creditNotes.length },
+    { key: 'income', label: 'Income', count: incomes.length },
     { key: 'ledger', label: 'Ledger', count: data.ledger.length },
     { key: 'report', label: 'Statement Report' },
     { key: 'info', label: 'Customer Info' },
@@ -721,7 +737,7 @@ export default function CustomerDetailPage() {
       </div>
 
       {/* KPI cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
         <KpiCard
           label="Invoiced (period)"
           value={money(summary.totalInvoiced, currency)}
@@ -757,6 +773,18 @@ export default function CustomerDetailPage() {
           value={`${summary.deliveredOrders}/${summary.ordersCount}`}
           hint={`${summary.openDeliveries} open deliveries`}
           tone={summary.deliveredOrders === summary.ordersCount ? 'success' : 'warning'}
+        />
+        <KpiCard
+          label="Credit Notes"
+          value={money(summary.totalCredits, currency)}
+          hint={`${summary.creditNoteCount} notes`}
+          tone="warning"
+        />
+        <KpiCard
+          label="Income (period)"
+          value={money(incomeValue, currency)}
+          hint={`${summary.incomeCount ?? incomes.length} vouchers`}
+          tone="default"
         />
       </div>
 
@@ -1118,6 +1146,130 @@ export default function CustomerDetailPage() {
                       </td>
                       <td className="p-3">
                         <StatusBadge value={payment.status} />
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'credits' && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">Credit Notes</h3>
+              <p className="text-xs text-gray-500">
+                Customer credit notes for the selected period. Open a number to go to Credit Notes.
+              </p>
+            </div>
+            <div className="text-xs font-bold text-gray-700">
+              Credits{' '}
+              <span className="text-amber-600">{money(summary.totalCredits, currency)}</span>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-gray-100 text-gray-600 font-bold uppercase tracking-wide text-[10px] border-b border-gray-200">
+                  <th className="p-3">Credit #</th>
+                  <th className="p-3">Date</th>
+                  <th className="p-3">Reason</th>
+                  <th className="p-3 text-right">Amount</th>
+                  <th className="p-3 text-right">Remaining</th>
+                  <th className="p-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 font-medium">
+                {creditNotes.length === 0 ? (
+                  <EmptyRow colSpan={6} message="No credit notes found for the selected period." />
+                ) : (
+                  creditNotes.map((cn) => (
+                    <tr key={cn.id} className="hover:bg-amber-50/30 transition-colors">
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="customer"
+                          documentType="Credit Note"
+                          documentNumber={cn.creditNumber}
+                          className="font-mono font-bold text-[#014582]"
+                        />
+                      </td>
+                      <td className="p-3 text-gray-600">{dateLabel(cn.date)}</td>
+                      <td className="p-3 text-gray-700">{cn.reason || '—'}</td>
+                      <td className="p-3 text-right font-bold text-amber-700">
+                        {money(cn.amount, currency)}
+                      </td>
+                      <td className="p-3 text-right font-bold text-gray-800">
+                        {money(cn.remainingAmount, currency)}
+                      </td>
+                      <td className="p-3">
+                        <StatusBadge value={cn.status} />
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'income' && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">Income (Accounting)</h3>
+              <p className="text-xs text-gray-500">
+                Income vouchers linked to this customer. Open a number to go to Income.
+              </p>
+            </div>
+            <div className="text-xs font-bold text-gray-700">
+              Income total:{' '}
+              <span className="text-violet-700">{money(incomeValue, currency)}</span>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-gray-100 text-gray-600 font-bold uppercase tracking-wide text-[10px] border-b border-gray-200">
+                  <th className="p-3">Date</th>
+                  <th className="p-3">Income #</th>
+                  <th className="p-3">Type</th>
+                  <th className="p-3">Account</th>
+                  <th className="p-3">Description</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 font-medium">
+                {incomes.length === 0 ? (
+                  <EmptyRow colSpan={7} message="No income vouchers linked to this customer." />
+                ) : (
+                  incomes.map((row) => (
+                    <tr key={row.id} className="hover:bg-violet-50/30 transition-colors">
+                      <td className="p-3 text-gray-600">{dateLabel(row.date)}</td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="customer"
+                          documentType="Income"
+                          documentNumber={row.incomeNumber}
+                          className="font-mono font-bold text-violet-700"
+                        />
+                      </td>
+                      <td className="p-3 text-gray-800">{row.incomeType || '—'}</td>
+                      <td className="p-3 text-gray-600">
+                        {[row.accountCode, row.accountName].filter(Boolean).join(' · ') || '—'}
+                      </td>
+                      <td className="p-3 text-gray-700 max-w-[220px] truncate" title={row.description || ''}>
+                        {row.description || '—'}
+                      </td>
+                      <td className="p-3">
+                        <StatusBadge value={row.status} />
+                      </td>
+                      <td className="p-3 text-right font-bold text-gray-900">
+                        {money(row.amount, currency)}
                       </td>
                     </tr>
                   ))

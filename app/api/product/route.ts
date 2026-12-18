@@ -15,6 +15,8 @@ export interface Product {
   supplierName?: string;
   costPrice: number;
   averageCost?: number | null;
+  fifoStockValue?: number;
+  stockValueCurrency?: string | null;
   sellingPrice: number;
   currentStock: number;
   companyStock?: number;
@@ -223,6 +225,7 @@ export const productService = {
     sortOrder?: 'asc' | 'desc';
     locationId?: string;
     scope?: string;
+    stockValuation?: 'current';
   } = {}): Promise<ProductListResponse> => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => {

@@ -277,10 +277,20 @@ const formatDateLabel = (date?: string | null) =>
 export default function PurchaseInvoiceDocument({
   invoiceId,
   initialSource = 'grn',
+  initialPoId,
+  initialPoSearch,
+  initialGrnId,
+  initialGrnSearch,
 }: {
   /** Omit to create a new invoice, pass an id to view / edit one */
   invoiceId?: string;
   initialSource?: InvoiceSourceType;
+  /** Prefill From PO when opening from a purchase order action */
+  initialPoId?: string;
+  initialPoSearch?: string;
+  /** Prefill From GRN when opening from a goods receiving action */
+  initialGrnId?: string;
+  initialGrnSearch?: string;
 }) {
   const router = useRouter();
   const { showInstallmentPurchaseUi } = useCompanyBusinessConfig();
@@ -291,6 +301,7 @@ export default function PurchaseInvoiceDocument({
   const [editing, setEditing] = useState(false);
   const [submitting, setSubmitting] = useState<null | 'draft' | 'post' | 'action'>(null);
   const [error, setError] = useState('');
+  const [prefillDone, setPrefillDone] = useState(false);
 
   const [form, setForm] = useState<FormState>(() => emptyForm(initialSource));
   const [locations, setLocations] = useState<LocationOption[]>([]);
@@ -367,6 +378,80 @@ export default function PurchaseInvoiceDocument({
   useEffect(() => {
     void loadInvoice();
   }, [loadInvoice]);
+
+  // Prefill PO / GRN when launched from those documents' "Create Invoice" action.
+  useEffect(() => {
+    if (!isCreate || prefillDone) return;
+    const sourceType: InvoiceSourceType | null =
+      initialPoId || initialPoSearch ? 'po' : initialGrnId || initialGrnSearch ? 'grn' : null;
+    const sourceId = initialPoId || initialGrnId || '';
+    const searchKey =
+      (sourceType === 'po' ? initialPoSearch || initialPoId : initialGrnSearch || initialGrnId) || '';
+    if (!sourceType || !searchKey) {
+      setPrefillDone(true);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const results = await purchaseInvoiceService.searchAvailableSource(sourceType, searchKey, 30);
+        const match =
+          (sourceId ? results.find((row) => row.id === sourceId) : undefined) ||
+          results.find((row: any) =>
+            sourceType === 'po'
+              ? row.orderNumber === searchKey || row.id === searchKey
+              : row.grnNumber === searchKey || row.id === searchKey
+          ) ||
+          results[0] ||
+          null;
+        if (cancelled) return;
+        if (!match) {
+          setError(
+            sourceType === 'po'
+              ? 'This purchase order is not available for invoicing (already invoiced or not approved).'
+              : 'This GRN is not available for invoicing.'
+          );
+          setPrefillDone(true);
+          return;
+        }
+
+        const currencyId = match.currencyId || match.currency?.id || baseCurrency?.id || '';
+        const exchangeRate =
+          match.exchangeRate != null
+            ? String(match.exchangeRate)
+            : currencyId && currencyId === baseCurrency?.id
+              ? '1'
+              : '1';
+
+        setForm((prev) => ({
+          ...prev,
+          sourceType,
+          selectedSources: [match],
+          lineDrafts: buildLineDraftsFromSources([match]),
+          currencyId: currencyId || prev.currencyId,
+          exchangeRate,
+          exchangeRateDate: prev.invoiceDate,
+        }));
+      } catch (e: any) {
+        if (!cancelled) setError(e?.message || 'Failed to load source document for invoice');
+      } finally {
+        if (!cancelled) setPrefillDone(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isCreate,
+    initialPoId,
+    initialPoSearch,
+    initialGrnId,
+    initialGrnSearch,
+    prefillDone,
+    baseCurrency?.id,
+  ]);
 
   // ─── derived values ──────────────────────────────────────────
 

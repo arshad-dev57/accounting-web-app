@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Package, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -26,9 +26,6 @@ import EmailService from '../../../lib/email-service';
 import { useLocationOptional } from '@/lib/location-context';
 import { PurchaseOrderDetailCard, SupplierDetailCard } from '../../components/purchases/EnterpriseDetailCards';
 import PortalActionsMenu from '../../components/purchases/PortalActionsMenu';
-import CreateInvoiceFromGRNModal from '../../components/purchases/CreateInvoiceFromGRNModal';
-
-
 interface WizardState {
   step: number;
   selectedOrders: PurchaseOrderForReceiving[];
@@ -42,7 +39,11 @@ interface WizardState {
 
 
 function GoodsReceivingPageInner() {
-  const routedSearch = useSearchParams().get('search') || '';
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const routedSearch = searchParams.get('search') || '';
+  const routedPoId = searchParams.get('poId') || '';
+  const routedPo = searchParams.get('po') || '';
   const { selectedLocationId } = useLocationOptional();
   const [grns, setGrns] = useState<GoodsReceivingModel[]>([]);
   const [filteredGrns, setFilteredGrns] = useState<GoodsReceivingModel[]>([]);
@@ -76,7 +77,7 @@ function GoodsReceivingPageInner() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showConfirmConfirm, setShowConfirmConfirm] = useState(false);
   const [grnToActOn, setGrnToActOn] = useState<string | null>(null);
-  const [createInvoiceGrn, setCreateInvoiceGrn] = useState<GoodsReceivingModel | null>(null);
+  const [poPrefillDone, setPoPrefillDone] = useState(false);
 
   const [wizardState, setWizardState] = useState<WizardState>({
     step: 0,
@@ -247,7 +248,10 @@ function GoodsReceivingPageInner() {
     });
   };
 
-  const rebuildLineDrafts = (orders: PurchaseOrderForReceiving[]): GRNLineDraft[] => {
+  const rebuildLineDrafts = (
+    orders: PurchaseOrderForReceiving[],
+    fillRemaining = false
+  ): GRNLineDraft[] => {
     return orders.flatMap((order) =>
       order.remainingItems.map((item) => ({
         purchaseOrderItemId: item.id,
@@ -259,7 +263,7 @@ function GoodsReceivingPageInner() {
         orderedQuantity: item.quantity,
         remainingQuantity: item.remainingQuantity,
         alreadyReceived: item.alreadyReceived,
-        receivingQuantity: 0 as any,
+        receivingQuantity: (fillRemaining ? item.remainingQuantity : 0) as any,
         unitPrice: item.unitPrice,
         unit: item.unit || 'Pcs',
       }))
@@ -328,6 +332,60 @@ function GoodsReceivingPageInner() {
     setShowCreateWizard(true);
     void searchOrders('');
   };
+
+  // Open full Receive Goods wizard with PO already selected (from PO "Create GRN").
+  useEffect(() => {
+    if (poPrefillDone || (!routedPoId && !routedPo)) {
+      if (!routedPoId && !routedPo) setPoPrefillDone(true);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const searchKey = routedPo || routedPoId;
+        const results = await goodsReceivingService.searchAvailableOrders(
+          searchKey,
+          30,
+          selectedLocationId || undefined
+        );
+        if (cancelled) return;
+        const match =
+          results.find((row) => row.id === routedPoId) ||
+          results.find((row) => row.orderNumber === routedPo || row.orderNumber === routedPoId) ||
+          results[0] ||
+          null;
+        if (!match) {
+          alert(
+            'This purchase order has no remaining quantity to receive, or it is not available for GRN.'
+          );
+          setPoPrefillDone(true);
+          return;
+        }
+        resetWizard();
+        setWizardState({
+          step: 1,
+          selectedOrders: [match],
+          orderSearchResults: results,
+          isSearchingOrders: false,
+          lineDrafts: rebuildLineDrafts([match], true),
+          receivingDate: new Date().toISOString().split('T')[0],
+          receivedBy: '',
+          notes: '',
+        });
+        setShowCreateWizard(true);
+      } catch (err: any) {
+        if (!cancelled) alert(err?.message || 'Failed to open GRN for this purchase order');
+      } finally {
+        if (!cancelled) setPoPrefillDone(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot URL prefill
+  }, [routedPoId, routedPo, selectedLocationId, poPrefillDone]);
 
   const updateReceivingQuantity = (index: number, quantity: number | string) => {
     setWizardState((prev: WizardState) => {
@@ -491,7 +549,9 @@ function GoodsReceivingPageInner() {
         break;
       case 'createInvoice':
         setViewingGRN(null);
-        setCreateInvoiceGrn(grn);
+        router.push(
+          `/purchases/invoices/new?source=grn&grnId=${encodeURIComponent(grn.id)}&grn=${encodeURIComponent(grn.grnNumber || '')}`
+        );
         break;
       default:
         break;
@@ -970,22 +1030,12 @@ function GoodsReceivingPageInner() {
           onPrint={handlePrintGRN}
           onSendEmail={handleSendGRNEmail}
           onCreateInvoice={(g: GoodsReceivingModel) => {
-            setViewingGRN(null);
-            setCreateInvoiceGrn(g);
+            handleGrnAction('createInvoice', g);
           }}
           formatDate={formatDate}
           formatCurrency={formatCurrency}
           getStatusColor={getStatusColor}
           submitting={submitting}
-        />
-      )}
-
-      {createInvoiceGrn && (
-        <CreateInvoiceFromGRNModal
-          grn={createInvoiceGrn}
-          onClose={() => setCreateInvoiceGrn(null)}
-          onCreated={() => fetchGRNs(true)}
-          formatCurrency={formatCurrency}
         />
       )}
 

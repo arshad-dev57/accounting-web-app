@@ -11,10 +11,29 @@ import type { InvoiceSourceType } from '../../../components/purchases-invoices/i
 function NewPurchaseInvoiceInner() {
   const searchParams = useSearchParams();
   const requested = searchParams?.get('source');
+  const poId = searchParams?.get('poId') || undefined;
+  const poSearch = searchParams?.get('po') || poId || undefined;
+  const grnId = searchParams?.get('grnId') || undefined;
+  const grnSearch = searchParams?.get('grn') || grnId || undefined;
   const initialSource: InvoiceSourceType =
-    requested === 'manual' || requested === 'po' || requested === 'grn' ? requested : 'grn';
+    requested === 'manual' || requested === 'po' || requested === 'grn'
+      ? requested
+      : poId || poSearch
+        ? 'po'
+        : grnId || grnSearch
+          ? 'grn'
+          : 'grn';
 
-  return <PurchaseInvoiceDocument key={initialSource} initialSource={initialSource} />;
+  return (
+    <PurchaseInvoiceDocument
+      key={`${initialSource}:${poId || poSearch || ''}:${grnId || grnSearch || ''}`}
+      initialSource={initialSource}
+      initialPoId={poId}
+      initialPoSearch={poSearch}
+      initialGrnId={grnId}
+      initialGrnSearch={grnSearch}
+    />
+  );
 }
 
 export default function NewPurchaseInvoicePage() {

@@ -61,7 +61,59 @@ export interface StockMovementResponse {
   };
 }
 
+export type StockLedgerMovement = StockMovement & {
+  sku?: string;
+  qtyIn: number;
+  qtyOut: number;
+  balance: number;
+  transactionRate: number | null;
+  valueChange: number | null;
+  balanceValue: number | null;
+  sourceCost: boolean;
+  sourceDocumentMissing: boolean;
+};
+
+export type StockLedgerQuery = {
+  productId: string;
+  locationId: string;
+  startDate: string;
+  endDate: string;
+  voucher: string;
+  costing: 'posted' | 'fifo';
+};
+
+export type StockLedgerResponse = {
+  data: StockLedgerMovement[];
+  product: { id: string; name: string; sku?: string; stockUnitName?: string } | null;
+  pagination: StockMovementResponse['pagination'];
+  summary: {
+    openingBalance: number | null;
+    closingBalance: number | null;
+    totalIn: number | null;
+    totalOut: number | null;
+    openingValue: number | null;
+    closingValue: number | null;
+    incompleteCost: boolean;
+    liveFifo: boolean;
+    inferredOpening: boolean;
+    reconciliation: { onHand: number; difference: number } | null;
+  };
+};
+
 export const stockService = {
+  getLedger: async (
+    filters: StockLedgerQuery,
+    options: { page: number; limit: number } | { export: 'all' }
+  ): Promise<StockLedgerResponse> => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries({ ...filters, ...options })) {
+      if (value) query.set(key, String(value));
+    }
+    const response = await apiClient.get(`/api/warehouse/stock/ledger?${query}`);
+    if (!response.success) throw new Error(response.message || 'Failed to load stock ledger');
+    return response.data;
+  },
+
   // ─── Get all stock movements ─────────────────────────────────
   getMovements: async (params?: {
     page?: number;

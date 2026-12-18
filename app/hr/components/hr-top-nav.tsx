@@ -230,13 +230,6 @@ export function HrTopNav({ workspaceSlug }: { workspaceSlug: string }) {
         const ws = workspaces.find((w) => w.slug === openSlug);
         if (!ws) return null;
         const groups = groupBySection(flattenLeafItems(ws.items || []));
-        const extras = (ws.extraDocuments || []).map((extra) => ({
-          kind: 'document' as const,
-          label: extra.label,
-          resource: extra.resource,
-          href: extra.href,
-          available: true
-        }));
 
         return (
           <div className="absolute left-0 right-0 top-full z-40 border-b border-slate-200 bg-white shadow-xl">
@@ -253,7 +246,7 @@ export function HrTopNav({ workspaceSlug }: { workspaceSlug: string }) {
                   onClick={() => setOpenSlug(null)}
                   className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-[#014582] hover:bg-slate-200"
                 >
-                  Open home
+                  Open dashboard
                 </Link>
               </div>
 
@@ -266,15 +259,6 @@ export function HrTopNav({ workspaceSlug }: { workspaceSlug: string }) {
                     <div className="space-y-0.5">{group.items.map((item) => renderLink(item))}</div>
                   </div>
                 ))}
-
-                {extras.length > 0 && (
-                  <div className="min-w-0">
-                    <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Linked masters
-                    </p>
-                    <div className="space-y-0.5">{extras.map((item) => renderLink(item))}</div>
-                  </div>
-                )}
               </div>
             </div>
           </div>

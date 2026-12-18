@@ -2,7 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useCurrency } from '../../../lib/currency-context';
 import Link from 'next/link';
 import {
@@ -54,12 +55,13 @@ interface IncomeItem {
 }
 
 
-export default function IncomePage() {
+function IncomePageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const [incomes, setIncomes] = useState<Income[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 10,
@@ -96,8 +98,6 @@ export default function IncomePage() {
   const incomeTypeOptions = ['All', 'Sales', 'Services', 'Interest Income', 'Rental Income', 'Dividend Income', 'Other Income'];
   const paymentMethods = ['Cash', 'Bank Transfer', 'Cheque', 'Credit Card'];
 
-  // ─── Get Currency Symbol from Local Storage ──────────────────
-
   // ─── Fetch Dropdown Data ─────────────────────────────────────
 
   const fetchDropdownData = useCallback(async () => {
@@ -115,26 +115,40 @@ export default function IncomePage() {
     }
   }, []);
 
-
-  const fetchIncomes = useCallback(async (resetPage = true) => {
+  // Pass explicit overrides — never rely on setState then fetch (stale search/page).
+  const fetchIncomes = useCallback(async (overrides: {
+    page?: number;
+    search?: string;
+    status?: string;
+    incomeType?: string;
+    startDate?: string;
+    endDate?: string;
+  } = {}) => {
     setLoading(true);
     try {
-      const page = resetPage ? 1 : pagination.page;
+      const page = overrides.page ?? 1;
+      const search = overrides.search !== undefined ? overrides.search : searchTerm;
+      const status = overrides.status !== undefined ? overrides.status : filter.status;
+      const incomeType =
+        overrides.incomeType !== undefined ? overrides.incomeType : filter.incomeType;
+      const startDate = overrides.startDate !== undefined ? overrides.startDate : filter.startDate;
+      const endDate = overrides.endDate !== undefined ? overrides.endDate : filter.endDate;
+
       const [response, statsRes] = await Promise.all([
         incomeService.getIncomes({
           page,
           limit: pagination.limit,
-          search: searchTerm || undefined,
-          status: filter.status !== 'All' ? filter.status : undefined,
-          incomeType: filter.incomeType !== 'All' ? filter.incomeType : undefined,
-          startDate: filter.startDate || undefined,
-          endDate: filter.endDate || undefined
+          search: search || undefined,
+          status: status !== 'All' ? status : undefined,
+          incomeType: incomeType !== 'All' ? incomeType : undefined,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined
         }),
         incomeService.getStats({
-          startDate: filter.startDate || undefined,
-          endDate: filter.endDate || undefined,
-          status: filter.status !== 'All' ? filter.status : undefined,
-          incomeType: filter.incomeType !== 'All' ? filter.incomeType : undefined
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+          status: status !== 'All' ? status : undefined,
+          incomeType: incomeType !== 'All' ? incomeType : undefined
         }).catch(() => null)
       ]);
 
@@ -151,7 +165,7 @@ export default function IncomePage() {
     } finally {
       setLoading(false);
     }
-  }, [filter, searchTerm, pagination.page, pagination.limit]);
+  }, [filter, searchTerm, pagination.limit]);
 
   // ─── Load More ──────────────────────────────────────────────
 
@@ -177,60 +191,58 @@ export default function IncomePage() {
     } finally {
       setLoadingMore(false);
     }
-  }, [pagination.hasNext, pagination.page, pagination.limit, filter, searchTerm]);
+  }, [pagination.hasNext, pagination.page, pagination.limit, filter, searchTerm, loadingMore]);
 
   // ─── Initial Fetch ──────────────────────────────────────────
 
   useEffect(() => {
     fetchDropdownData();
-    fetchIncomes(true);
-  }, []);
-
-  useEffect(() => {
-    fetchIncomes(true);
-  }, []);
+    setSearchTerm(routedSearch);
+    fetchIncomes({ page: 1, search: routedSearch || undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount / routed search only
+  }, [routedSearch]);
 
   // ─── Search ──────────────────────────────────────────────────
 
   const handleSearch = (query: string) => {
     setSearchTerm(query);
-    fetchIncomes(true);
+    fetchIncomes({ page: 1, search: query });
   };
 
   const clearSearch = () => {
     setSearchTerm('');
-    fetchIncomes(true);
+    fetchIncomes({ page: 1, search: '' });
   };
 
   // ─── Filter Changes ──────────────────────────────────────────
 
   const handleStatusChange = (status: string) => {
     setFilter(prev => ({ ...prev, status }));
-    fetchIncomes(true);
+    fetchIncomes({ page: 1, status });
   };
 
   const handleTypeChange = (type: string) => {
     setFilter(prev => ({ ...prev, incomeType: type }));
-    fetchIncomes(true);
+    fetchIncomes({ page: 1, incomeType: type });
   };
 
   const handleDateRangeChange = (start: string, end: string) => {
     setFilter(prev => ({ ...prev, startDate: start, endDate: end }));
-    fetchIncomes(true);
+    fetchIncomes({ page: 1, startDate: start, endDate: end });
   };
 
   const clearDateRange = () => {
     setFilter(prev => ({ ...prev, startDate: '', endDate: '' }));
-    fetchIncomes(true);
+    fetchIncomes({ page: 1, startDate: '', endDate: '' });
   };
 
   const handleRefresh = () => {
-    fetchIncomes(true);
+    fetchIncomes({ page: 1 });
   };
 
   const handlePageChange = (page: number) => {
     setPagination(prev => ({ ...prev, page }));
-    fetchIncomes(false);
+    fetchIncomes({ page });
   };
 
   // ─── Create Income ─────────────────────────────────────────
@@ -243,7 +255,7 @@ export default function IncomePage() {
       });
       setShowCreateForm(false);
       setEditingIncome(null);
-      fetchIncomes(true);
+      fetchIncomes({ page: 1 });
     } catch (error: any) {
       console.error('Failed to create income:', error);
       alert(error.message || 'Failed to create income');
@@ -260,7 +272,7 @@ export default function IncomePage() {
       setEditingIncome(null);
       setShowCreateForm(false);
       setViewingIncome(null);
-      fetchIncomes(true);
+      fetchIncomes({ page: 1 });
     } catch (error: any) {
       console.error('Failed to update income:', error);
       alert(error.message || 'Failed to update income');
@@ -284,7 +296,7 @@ export default function IncomePage() {
     try {
       await incomeService.postIncome(id);
       setViewingIncome(null);
-      fetchIncomes(true);
+      fetchIncomes({ page: 1 });
     } catch (error: any) {
       console.error('Failed to post income:', error);
       alert(error.message || 'Failed to post income');
@@ -299,7 +311,7 @@ export default function IncomePage() {
     try {
       await incomeService.deleteIncome(id);
       setViewingIncome(null);
-      fetchIncomes(true);
+      fetchIncomes({ page: 1 });
     } catch (error: any) {
       console.error('Failed to delete income:', error);
       alert(error.message || 'Failed to delete income');
@@ -1253,4 +1265,12 @@ function IncomeDetailModal({
     </div>
   );
 }
-export { IncomePage };
+export function IncomePage() {
+  return (
+    <Suspense fallback={null}>
+      <IncomePageInner />
+    </Suspense>
+  );
+}
+
+export default IncomePage;

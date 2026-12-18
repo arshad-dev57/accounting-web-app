@@ -41,7 +41,9 @@ export default function SupplierDetailPage() {
   const [ledgerData, setLedgerData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'overview' | 'ledger' | 'invoices' | 'payments' | 'returns' | 'credits'>('ledger');
+  const [activeTab, setActiveTab] = useState<
+    'overview' | 'orders' | 'expenses' | 'ledger' | 'invoices' | 'payments' | 'returns' | 'credits'
+  >('orders');
   const [branding, setBranding] = useState<PdfBranding | null>(null);
   const [printing, setPrinting] = useState(false);
   const reportRef = useRef<HTMLDivElement>(null);
@@ -149,6 +151,8 @@ export default function SupplierDetailPage() {
   }
 
   const ledger = ledgerData?.ledger || [];
+  const purchaseOrders = ledgerData?.purchaseOrders || [];
+  const expenses = ledgerData?.expenses || [];
   const totals = ledgerData?.totals || { localBalance: supplier.balance || supplier.currentBalance || 0 };
 
   const invoices = ledger.filter((l: any) => l.documentType === 'Purchase Invoice');
@@ -161,6 +165,18 @@ export default function SupplierDetailPage() {
   const totalReturned = returns.reduce((acc: number, curr: any) => acc + (curr.localAmount || 0), 0);
   const totalCredits = creditNotes.reduce((acc: number, curr: any) => acc + (curr.localAmount || 0), 0);
   const unappliedCredit = totals.unappliedCredit ?? creditNotes.reduce((acc: number, curr: any) => acc + (curr.remainingAmount || 0), 0);
+  const orderValue = totals.purchaseOrderValue ?? purchaseOrders.reduce((acc: number, row: any) => acc + (Number(row.amount) || 0), 0);
+  const expenseValue = totals.expenseValue ?? expenses.reduce((acc: number, row: any) => acc + (Number(row.amount) || 0), 0);
+
+  const statusTone = (value?: string | null) => {
+    const normalized = String(value || '').toLowerCase();
+    if (normalized.includes('cancel') || normalized.includes('reject')) return 'bg-rose-100 text-rose-700';
+    if (normalized.includes('paid') || normalized.includes('posted') || normalized.includes('approved') || normalized.includes('complete') || normalized.includes('receiv')) {
+      return 'bg-emerald-100 text-emerald-700';
+    }
+    if (normalized.includes('draft') || normalized.includes('pending') || normalized.includes('sent')) return 'bg-blue-100 text-blue-700';
+    return 'bg-gray-100 text-gray-700';
+  };
 
   const handlePrint = async () => {
     setPrinting(true);
@@ -323,7 +339,17 @@ export default function SupplierDetailPage() {
         </div>
 
         {/* Summary KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mt-6 pt-6 border-t border-white/15">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-4 mt-6 pt-6 border-t border-white/15">
+          <div>
+            <div className="text-[10px] text-white/60 font-semibold uppercase">Purchase Orders</div>
+            <div className="text-sm font-bold text-white">{purchaseOrders.length}</div>
+            <div className="text-[10px] text-white/50">Rs. {Number(orderValue || 0).toLocaleString()}</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-white/60 font-semibold uppercase">Expenses</div>
+            <div className="text-sm font-bold text-violet-200">{expenses.length}</div>
+            <div className="text-[10px] text-white/50">Rs. {Number(expenseValue || 0).toLocaleString()}</div>
+          </div>
           <div>
             <div className="text-[10px] text-white/60 font-semibold uppercase">Total Purchases (Debit)</div>
             <div className="text-sm font-bold text-white">Rs. {totalInvoiced.toLocaleString()}</div>
@@ -359,7 +385,23 @@ export default function SupplierDetailPage() {
       />
 
       {/* Main Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 pt-2 rounded-xl border">
+      <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 pt-2 rounded-xl border overflow-x-auto">
+        <button
+          onClick={() => setActiveTab('orders')}
+          className={'px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-2 ' +
+            (activeTab === 'orders' ? 'border-[#014582] text-[#014582]' : 'border-transparent text-gray-500 hover:text-gray-800')}
+        >
+          <ShoppingBag className="w-4 h-4" />
+          Purchase Orders ({purchaseOrders.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('expenses')}
+          className={'px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-2 ' +
+            (activeTab === 'expenses' ? 'border-[#014582] text-[#014582]' : 'border-transparent text-gray-500 hover:text-gray-800')}
+        >
+          <DollarSign className="w-4 h-4" />
+          Expenses ({expenses.length})
+        </button>
         <button
           onClick={() => setActiveTab('ledger')}
           className={'px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-2 ' +
@@ -411,6 +453,134 @@ export default function SupplierDetailPage() {
       </div>
 
       {/* Tab Contents */}
+      {activeTab === 'orders' && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">Purchase Orders</h3>
+              <p className="text-xs text-gray-500">
+                Orders raised against this supplier. Open a number to go to Purchase Orders.
+              </p>
+            </div>
+            <div className="text-xs font-bold text-gray-700">
+              Order value:{' '}
+              <span className="text-[#014582]">Rs. {Number(orderValue || 0).toLocaleString()}</span>
+            </div>
+          </div>
+          {purchaseOrders.length === 0 ? (
+            <div className="p-8 text-center text-gray-500 text-xs">No purchase orders found for this supplier.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-gray-100 text-gray-700 font-bold uppercase tracking-wider text-[10px] border-b">
+                    <th className="p-3">Date</th>
+                    <th className="p-3">Order #</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Expected</th>
+                    <th className="p-3 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {purchaseOrders.map((order: any) => (
+                    <tr key={order.id} className="hover:bg-gray-50">
+                      <td className="p-3 text-gray-600">
+                        {order.orderDate ? new Date(order.orderDate).toLocaleDateString() : '—'}
+                      </td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="supplier"
+                          documentType="Purchase Order"
+                          documentNumber={order.orderNumber}
+                          className="font-mono font-bold text-[#014582]"
+                        />
+                      </td>
+                      <td className="p-3">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${statusTone(order.status)}`}>
+                          {order.status || '—'}
+                        </span>
+                      </td>
+                      <td className="p-3 text-gray-600">
+                        {order.expectedDeliveryDate
+                          ? new Date(order.expectedDeliveryDate).toLocaleDateString()
+                          : '—'}
+                      </td>
+                      <td className="p-3 text-right font-bold text-gray-900">
+                        Rs. {Number(order.amount || 0).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'expenses' && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">Expenses (Accounting)</h3>
+              <p className="text-xs text-gray-500">
+                Expense vouchers where this supplier is the vendor. Open a number to go to Expenses.
+              </p>
+            </div>
+            <div className="text-xs font-bold text-gray-700">
+              Expense total:{' '}
+              <span className="text-violet-700">Rs. {Number(expenseValue || 0).toLocaleString()}</span>
+            </div>
+          </div>
+          {expenses.length === 0 ? (
+            <div className="p-8 text-center text-gray-500 text-xs">No expenses linked to this supplier.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-gray-100 text-gray-700 font-bold uppercase tracking-wider text-[10px] border-b">
+                    <th className="p-3">Date</th>
+                    <th className="p-3">Expense #</th>
+                    <th className="p-3">Type</th>
+                    <th className="p-3">Account</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {expenses.map((expense: any) => (
+                    <tr key={expense.id} className="hover:bg-gray-50">
+                      <td className="p-3 text-gray-600">
+                        {expense.date ? new Date(expense.date).toLocaleDateString() : '—'}
+                      </td>
+                      <td className="p-3">
+                        <DocumentNumberLink
+                          side="supplier"
+                          documentType="Expense"
+                          documentNumber={expense.expenseNumber}
+                          className="font-mono font-bold text-violet-700"
+                        />
+                      </td>
+                      <td className="p-3 text-gray-800">{expense.expenseType || '—'}</td>
+                      <td className="p-3 text-gray-600">
+                        {[expense.accountCode, expense.accountName].filter(Boolean).join(' · ') || '—'}
+                      </td>
+                      <td className="p-3">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${statusTone(expense.status)}`}>
+                          {expense.status || '—'}
+                        </span>
+                      </td>
+                      <td className="p-3 text-right font-bold text-gray-900">
+                        Rs. {Number(expense.amount || 0).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'ledger' && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
           <div className="p-4 border-b border-gray-200 flex items-center justify-between bg-gray-50">

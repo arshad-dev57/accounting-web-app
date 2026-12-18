@@ -2,11 +2,11 @@
 
 export const dynamic = 'force-dynamic';
 
-import { Suspense, useState, useCallback, useEffect, useMemo } from 'react';
+import { Suspense, useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { 
   Plus, Search, RefreshCw, Truck, Clock, 
-  CheckCircle, Loader2, X, ChevronDown, Eye, Trash2, Edit3, Save, FileText, Printer, Download
+  CheckCircle, Loader2, X, Eye, Trash2, Edit3, Save, FileText, Printer, Download
 } from 'lucide-react';
 import { Delivery, DeliveryStats } from '@/types/delivery';
 import {
@@ -18,10 +18,18 @@ import {
 import { CustomerFilter, type CustomerFilterValue } from '@/components/common/CustomerFilter';
 import { SalesDocumentModal } from '@/components/sales-documents/SalesDocumentModal';
 import { mapDeliveryToDocument } from '@/lib/sales-document';
+import { getStoredCompanyId, useCompanyOptional } from '@/lib/company-context';
 import { useCurrency } from '@/lib/currency-context';
 import PDFService from '@/lib/pdf-service';
 import PortalActionsMenu from '../../components/purchases/PortalActionsMenu';
-import CreateInvoiceFromDeliveryModal from '../../components/sales/CreateInvoiceFromDeliveryModal';
+
+type DeliveryEdit = {
+  deliveryDate: string;
+  deliveryPerson: string;
+  trackingNumber: string;
+  notes: string;
+  items: Array<{ productId: string; deliveredQuantity: number; orderedQuantity: number }>;
+};
 
 const STATUS_COLORS: Record<string, string> = {
   'Pending': 'bg-orange-100 text-orange-700',
@@ -45,12 +53,13 @@ function DeliveriesPageInner() {
   const router = useRouter();
   const routedSearch = useSearchParams().get('search') || '';
   const { formatAmount } = useCurrency();
+  const companyId = useCompanyOptional()?.activeCompany?.id;
+  const [loadError, setLoadError] = useState('');
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [deliveryStartEditing, setDeliveryStartEditing] = useState(false);
-  const [createInvoiceDelivery, setCreateInvoiceDelivery] = useState<Delivery | null>(null);
 
   const [currentPage, setCurrentPage] = useState(1);
   const pageLimit = 10;
@@ -74,73 +83,96 @@ function DeliveriesPageInner() {
     delivered: 0,
   });
 
-  const fetchDeliveries = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: currentPage.toString(),
-        limit: pageLimit.toString(),
-        sortBy: 'createdAt',
-        sortOrder: 'desc',
-      });
+  const [refreshCount, setRefreshCount] = useState(0);
+  const fetchDeliveries = () => setRefreshCount((count) => count + 1);
+  const customerId = customerFilter?.id;
 
-      if (searchTerm) params.append('search', searchTerm);
-      if (statusFilter !== 'all') params.append('status', statusFilter);
-      if (customerFilter?.id) params.append('customerId', customerFilter.id);
-      if (periodRange.fromDate) params.append('fromDate', periodRange.fromDate);
-      if (periodRange.toDate) params.append('toDate', periodRange.toDate);
-
-      const token = localStorage.getItem('auth_token');
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const response = await fetch(`/api/deliveries?${params.toString()}`, {
-        headers,
-      });
-      const result = await response.json();
-
-      if (!response.ok || result.success === false) {
-        console.error('Failed to fetch deliveries:', result.message || response.status);
-        setDeliveries([]);
-        return;
-      }
-
-      const rows = Array.isArray(result.data)
-        ? result.data
-        : Array.isArray(result.data?.data)
-          ? result.data.data
-          : [];
-      setDeliveries(rows);
-
-      const pagination = result.pagination || result.data?.pagination;
-      if (pagination) {
-        setTotalRecords(pagination.total || 0);
-        setTotalPages(pagination.pages || 1);
-        setHasNext(Boolean(pagination.hasNext));
-        setHasPrev(Boolean(pagination.hasPrev));
-      } else {
-        setTotalRecords(rows.length);
-      }
-
-      const kpi = result.kpi || result.data?.kpi;
-      if (kpi) {
-        setStats({
-          total: kpi.total || 0,
-          pending: kpi.pending || 0,
-          partiallyDelivered: kpi.partiallyDelivered || 0,
-          delivered: kpi.delivered || 0,
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      await Promise.resolve();
+      if (controller.signal.aborted) return;
+      setLoading(true);
+      setLoadError('');
+      try {
+        const params = new URLSearchParams({
+          page: currentPage.toString(),
+          limit: pageLimit.toString(),
+          sortBy: 'createdAt',
+          sortOrder: 'desc',
         });
+
+        if (searchTerm) params.append('search', searchTerm);
+        if (statusFilter !== 'all') params.append('status', statusFilter);
+        if (customerId) params.append('customerId', customerId);
+        if (periodRange.fromDate) params.append('fromDate', periodRange.fromDate);
+        if (periodRange.toDate) params.append('toDate', periodRange.toDate);
+
+        const token = localStorage.getItem('auth_token');
+        const headers: HeadersInit = {
+          'Content-Type': 'application/json',
+        };
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+
+        const activeCompanyId = companyId || getStoredCompanyId();
+        if (activeCompanyId) headers['X-Company-Id'] = activeCompanyId;
+
+        const response = await fetch(`/api/deliveries?${params.toString()}`, {
+          headers,
+          signal: controller.signal,
+        });
+        const result = await response.json();
+        if (controller.signal.aborted) return;
+
+        if (!response.ok || result.success === false) {
+          throw new Error(result.message || 'Unable to load deliveries.');
+        }
+
+        const rows = Array.isArray(result.data)
+          ? result.data
+          : Array.isArray(result.data?.data)
+            ? result.data.data
+            : [];
+        setDeliveries(rows);
+
+        const pagination = result.pagination || result.data?.pagination;
+        if (pagination) {
+          setTotalRecords(pagination.total || 0);
+          setTotalPages(pagination.pages || 1);
+          setHasNext(Boolean(pagination.hasNext));
+          setHasPrev(Boolean(pagination.hasPrev));
+        } else {
+          setTotalRecords(rows.length);
+        }
+
+        const kpi = result.kpi || result.data?.kpi;
+        if (kpi) {
+          setStats({
+            total: kpi.total || 0,
+            pending: kpi.pending || 0,
+            partiallyDelivered: kpi.partiallyDelivered || 0,
+            delivered: kpi.delivered || 0,
+          });
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setLoadError(error instanceof Error ? error.message : 'Unable to load deliveries.');
+        setDeliveries([]);
+        setTotalRecords(0);
+        setTotalPages(1);
+        setHasNext(false);
+        setHasPrev(false);
+        setStats({ total: 0, pending: 0, partiallyDelivered: 0, delivered: 0 });
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-    } catch (error) {
-      console.error('Failed to fetch deliveries:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [currentPage, searchTerm, statusFilter, customerFilter?.id, periodRange.fromDate, periodRange.toDate]);
+    };
+
+    void load();
+    return () => controller.abort();
+  }, [currentPage, searchTerm, statusFilter, customerId, periodRange.fromDate, periodRange.toDate, companyId, refreshCount]);
 
   const handleDeliveryClick = (delivery: Delivery, startEditing = false) => {
     setDeliveryStartEditing(startEditing);
@@ -160,6 +192,8 @@ function DeliveriesPageInner() {
     const token = localStorage.getItem('auth_token');
     const headers: HeadersInit = { 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
+    const activeCompanyId = companyId || getStoredCompanyId();
+    if (activeCompanyId) headers['X-Company-Id'] = activeCompanyId;
     return headers;
   };
 
@@ -179,9 +213,9 @@ function DeliveriesPageInner() {
       setActionLoading(`print-${delivery.id}`);
       const data = await loadDeliveryForPdf(delivery);
       await PDFService.printDeliveryPDF(data);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Failed to print delivery:', error);
-      alert(error.message || 'Failed to print delivery');
+      alert(error instanceof Error ? error.message : 'Failed to print delivery');
     } finally {
       setActionLoading(null);
     }
@@ -192,9 +226,9 @@ function DeliveriesPageInner() {
       setActionLoading(`pdf-${delivery.id}`);
       const data = await loadDeliveryForPdf(delivery);
       await PDFService.downloadDeliveryPDF(data);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Failed to download delivery:', error);
-      alert(error.message || 'Failed to download delivery PDF');
+      alert(error instanceof Error ? error.message : 'Failed to download delivery PDF');
     } finally {
       setActionLoading(null);
     }
@@ -222,7 +256,9 @@ function DeliveriesPageInner() {
         break;
       case 'createInvoice':
         setShowDetailModal(false);
-        setCreateInvoiceDelivery(delivery);
+        router.push(
+          `/sales/invoices/create?source=delivery&deliveryId=${encodeURIComponent(delivery.id)}&delivery=${encodeURIComponent(delivery.deliveryNumber || '')}`
+        );
         break;
       case 'delete':
         void handleDeleteDelivery(delivery.id);
@@ -232,21 +268,11 @@ function DeliveriesPageInner() {
     }
   };
 
-  const handleCreateSuccess = () => {
-    fetchDeliveries();
-  };
-
   const handleConfirmDelivery = async (deliveryId: string, closeModalOnSuccess = false) => {
     if (!confirm('Are you sure you want to confirm this delivery? This will update stock.')) return;
     setActionLoading(`confirm-${deliveryId}`);
     try {
-      const token = localStorage.getItem('auth_token');
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
+      const headers = authHeaders();
 
       const response = await fetch(`/api/deliveries/${deliveryId}/confirm`, {
         method: 'POST',
@@ -274,19 +300,11 @@ function DeliveriesPageInner() {
 
   const handleSaveDeliveryEdit = async (
     deliveryId: string,
-    data: {
-      deliveryDate: string;
-      deliveryPerson: string;
-      trackingNumber: string;
-      notes: string;
-      items: Array<{ productId: string; deliveredQuantity: number; orderedQuantity: number }>;
-    }
+    data: DeliveryEdit
   ) => {
     setActionLoading(`edit-${deliveryId}`);
     try {
-      const token = localStorage.getItem('auth_token');
-      const headers: HeadersInit = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const headers = authHeaders();
 
       const response = await fetch(`/api/deliveries/${deliveryId}`, {
         method: 'PUT',
@@ -313,13 +331,7 @@ function DeliveriesPageInner() {
     if (!confirm('Are you sure you want to delete this delivery? This action cannot be undone.')) return;
     setActionLoading(`delete-${deliveryId}`);
     try {
-      const token = localStorage.getItem('auth_token');
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
+      const headers = authHeaders();
 
       const response = await fetch(`/api/deliveries/${deliveryId}`, {
         method: 'DELETE',
@@ -338,10 +350,6 @@ function DeliveriesPageInner() {
       setActionLoading(null);
     }
   };
-
-  useEffect(() => {
-    fetchDeliveries();
-  }, [fetchDeliveries]);
 
   return (
     <div className="p-6 bg-gray-50 min-h-screen">
@@ -504,7 +512,7 @@ function DeliveriesPageInner() {
             ) : deliveries.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-6 py-12 text-center text-gray-500">
-                  No deliveries found
+                  {loadError ? <span role="alert">{loadError}</span> : 'No deliveries found'}
                 </td>
               </tr>
             ) : (
@@ -660,6 +668,7 @@ function DeliveriesPageInner() {
       {/* Detail Modal */}
       {showDetailModal && selectedDelivery && (
         <DeliveryDetailModal
+          key={`${selectedDelivery.id}:${selectedDelivery.confirmedAt || 'draft'}:${deliveryStartEditing}`}
           delivery={selectedDelivery}
           initialEditing={deliveryStartEditing}
           onClose={() => {
@@ -671,10 +680,7 @@ function DeliveriesPageInner() {
           onConfirm={(id) => handleConfirmDelivery(id, true)}
           onCreateInvoice={
             canCreateInvoiceFromDelivery(selectedDelivery)
-              ? (delivery) => {
-                  setShowDetailModal(false);
-                  setCreateInvoiceDelivery(delivery);
-                }
+              ? (delivery) => handleDeliveryAction('createInvoice', delivery)
               : undefined
           }
           onReport={() => {
@@ -684,15 +690,6 @@ function DeliveriesPageInner() {
           onPrint={() => handlePrintDelivery(selectedDelivery)}
           onDownloadPDF={() => handleDownloadDeliveryPDF(selectedDelivery)}
           actionLoading={actionLoading}
-        />
-      )}
-
-      {createInvoiceDelivery && (
-        <CreateInvoiceFromDeliveryModal
-          delivery={createInvoiceDelivery}
-          onClose={() => setCreateInvoiceDelivery(null)}
-          onCreated={() => fetchDeliveries()}
-          formatCurrency={formatAmount}
         />
       )}
 
@@ -722,7 +719,7 @@ function DeliveryDetailModal({
   delivery: Delivery;
   initialEditing?: boolean;
   onClose: () => void;
-  onSave: (id: string, data: any) => Promise<void>;
+  onSave: (id: string, data: DeliveryEdit) => Promise<void>;
   onConfirm?: (id: string) => void;
   onCreateInvoice?: (delivery: Delivery) => void;
   onReport?: () => void;
@@ -747,21 +744,6 @@ function DeliveryDetailModal({
       deliveredQuantity: item.deliveredQuantity,
     })),
   });
-
-  useEffect(() => {
-    setForm({
-      deliveryDate: delivery.deliveryDate?.slice?.(0, 10) || delivery.deliveryDate,
-      deliveryPerson: delivery.deliveryPerson || '',
-      trackingNumber: delivery.trackingNumber || '',
-      notes: delivery.notes || '',
-      items: (delivery.items || []).map((item) => ({
-        productId: item.productId,
-        orderedQuantity: item.orderedQuantity,
-        deliveredQuantity: item.deliveredQuantity,
-      })),
-    });
-    setEditing(Boolean(initialEditing) && !delivery.confirmedAt);
-  }, [delivery.id, delivery.confirmedAt, initialEditing]);
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">

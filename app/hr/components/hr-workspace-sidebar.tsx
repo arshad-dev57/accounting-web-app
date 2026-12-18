@@ -243,26 +243,7 @@ export function HrWorkspaceSidebar({ workspaceSlug }: { workspaceSlug: string })
 
       {active && active.items.map((item) => <React.Fragment key={itemKey(item)}>{renderItem(item)}</React.Fragment>)}
 
-      {active?.extraDocuments && active.extraDocuments.length > 0 && (
-        <div className="mt-3 pt-2 border-t border-white/10">
-          {!collapsed && (
-            <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/30">
-              Linked masters
-            </p>
-          )}
-          <div className="space-y-1">
-            {active.extraDocuments.map((extra) =>
-              renderItem({
-                kind: 'document',
-                label: extra.label,
-                resource: extra.resource,
-                href: extra.href,
-                available: true
-              })
-            )}
-          </div>
-        </div>
-      )}
+      {/* Specialist docs stay in API extraDocuments for reachability/search; not listed in daily sidebar. */}
 
       {nav?.trackingLinks && nav.trackingLinks.length > 0 && (
         <div className="mt-3 pt-2 border-t border-white/10">

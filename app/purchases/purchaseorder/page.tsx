@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Search, Plus, Eye, Receipt, Users,
   ChevronDown, ChevronLeft, ChevronRight, Loader2,
@@ -31,8 +31,6 @@ import { SupplierDetailCard, ProductDetailCard } from '../../components/purchase
 import PurchaseOrderActionsMenu, {
   type PurchaseOrderAction,
 } from '../../components/purchases/PurchaseOrderActionsMenu';
-import CreateGRNFromPOModal from '../../components/purchases/CreateGRNFromPOModal';
-import CreateInvoiceFromPOModal from '../../components/purchases/CreateInvoiceFromPOModal';
 import {
   computeBaseAmount,
   fetchBaseCurrency,
@@ -112,6 +110,7 @@ interface WizardState {
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 
 function PurchaseOrdersPageInner() {
+  const router = useRouter();
   const routedSearch = useSearchParams().get('search') || '';
   const { selectedLocationId } = useLocationOptional();
   const [orders, setOrders] = useState<PurchaseOrderModel[]>([]);
@@ -153,9 +152,6 @@ function PurchaseOrdersPageInner() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [orderToActOn, setOrderToActOn] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
-  const [createGrnOrder, setCreateGrnOrder] = useState<PurchaseOrderModel | null>(null);
-  const [createInvoiceOrder, setCreateInvoiceOrder] = useState<PurchaseOrderModel | null>(null);
-
   const [wizardState, setWizardState] = useState<WizardState>({
     step: 0,
     selectedSupplier: null,
@@ -915,11 +911,15 @@ function PurchaseOrdersPageInner() {
         break;
       case 'createGrn':
         setViewingOrder(null);
-        setCreateGrnOrder(order);
+        router.push(
+          `/purchases/goodsRecieving?poId=${encodeURIComponent(order.id)}&po=${encodeURIComponent(order.orderNumber || '')}`
+        );
         break;
       case 'createInvoice':
         setViewingOrder(null);
-        setCreateInvoiceOrder(order);
+        router.push(
+          `/purchases/invoices/new?source=po&poId=${encodeURIComponent(order.id)}&po=${encodeURIComponent(order.orderNumber || '')}`
+        );
         break;
       default:
         break;
@@ -1327,12 +1327,10 @@ function PurchaseOrdersPageInner() {
           onEdit={openEditOrder}
           onGenerateInvoice={handleGenerateInvoice}
           onCreateGrn={(order: PurchaseOrderModel) => {
-            setViewingOrder(null);
-            setCreateGrnOrder(order);
+            handleOrderAction('createGrn', order);
           }}
           onCreateInvoice={(order: PurchaseOrderModel) => {
-            setViewingOrder(null);
-            setCreateInvoiceOrder(order);
+            handleOrderAction('createInvoice', order);
           }}
           onCancel={(id: string) => {
             setOrderToActOn(id);
@@ -1348,25 +1346,6 @@ function PurchaseOrdersPageInner() {
           formatDate={formatDate}
           getStatusColor={getStatusColor}
           submitting={submitting}
-        />
-      )}
-
-      {createGrnOrder && (
-        <CreateGRNFromPOModal
-          order={createGrnOrder}
-          locationId={selectedLocationId}
-          onClose={() => setCreateGrnOrder(null)}
-          onCreated={() => fetchOrders(true)}
-          formatCurrency={formatCurrency}
-        />
-      )}
-
-      {createInvoiceOrder && (
-        <CreateInvoiceFromPOModal
-          order={createInvoiceOrder}
-          onClose={() => setCreateInvoiceOrder(null)}
-          onCreated={() => fetchOrders(true)}
-          formatCurrency={formatCurrency}
         />
       )}
 

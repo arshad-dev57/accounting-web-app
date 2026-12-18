@@ -54,7 +54,14 @@ export default function AccountsPayablePage() {
     overdue: 0,
     dueThisWeek: 0,
     dueThisMonth: 0,
-    totalBills: 0
+    totalBills: 0,
+    aging: {
+      current: 0,
+      days1to30: 0,
+      days31to60: 0,
+      days61to90: 0,
+      days90plus: 0,
+    },
   });
   const [filter, setFilter] = useState<FilterState>({
     status: 'All',
@@ -286,7 +293,8 @@ export default function AccountsPayablePage() {
           </div>
 
           <p className="text-xs md:text-sm text-gray-500 bg-blue-50 border border-blue-100 rounded-lg px-3 py-2">
-            Supplier-wise outstanding from the <strong>Purchases</strong> module (purchase invoices). Pay here against open supplier balances — same suppliers as Purchases.
+            Supplier payables from <strong>Purchases</strong> invoices. Aging and remaining days follow each
+            invoice <strong>due date</strong> (set from payment terms when the invoice was created).
           </p>
 
           {/* Stats */}
@@ -306,6 +314,35 @@ export default function AccountsPayablePage() {
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 md:p-4">
               <p className="text-[10px] md:text-xs text-gray-400 font-medium">Due This Month</p>
               <p className="text-lg md:text-xl font-bold text-blue-600 mt-0.5 md:mt-1">{formatCurrency(summary.dueThisMonth)}</p>
+            </div>
+          </div>
+
+          {/* Due-date aging (international AP buckets) */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 md:p-4">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <p className="text-sm font-bold text-gray-800">Aged Payables</p>
+                <p className="text-[11px] text-gray-400">
+                  Outstanding by days past due date (Current · 1–30 · 31–60 · 61–90 · 90+)
+                </p>
+              </div>
+              <Scale className="w-4 h-4 text-gray-300" />
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 md:gap-3">
+              {[
+                { label: 'Current', value: summary.aging?.current || 0, tone: 'text-emerald-600 bg-emerald-50' },
+                { label: '1–30 Days', value: summary.aging?.days1to30 || 0, tone: 'text-amber-600 bg-amber-50' },
+                { label: '31–60 Days', value: summary.aging?.days31to60 || 0, tone: 'text-orange-600 bg-orange-50' },
+                { label: '61–90 Days', value: summary.aging?.days61to90 || 0, tone: 'text-red-600 bg-red-50' },
+                { label: '90+ Days', value: summary.aging?.days90plus || 0, tone: 'text-rose-700 bg-rose-50' },
+              ].map((bucket) => (
+                <div key={bucket.label} className={`rounded-lg p-2.5 md:p-3 ${bucket.tone.split(' ')[1]}`}>
+                  <p className="text-[10px] md:text-xs text-gray-500 font-medium">{bucket.label}</p>
+                  <p className={`text-sm md:text-base font-bold mt-0.5 ${bucket.tone.split(' ')[0]}`}>
+                    {formatCurrency(bucket.value)}
+                  </p>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -446,6 +483,33 @@ export default function AccountsPayablePage() {
 // SUPPLIER DETAIL MODAL
 // ═══════════════════════════════════════════════════════════════
 
+function timingLabel(invoice: Bill) {
+  if ((invoice.daysPastDue || 0) > 0) {
+    return `${invoice.daysPastDue} day${invoice.daysPastDue === 1 ? '' : 's'} overdue`;
+  }
+  if ((invoice.daysUntilDue || 0) > 0) {
+    return `${invoice.daysUntilDue} day${invoice.daysUntilDue === 1 ? '' : 's'} left`;
+  }
+  return 'Due today';
+}
+
+function agingTone(bucket?: string) {
+  switch (bucket) {
+    case 'Current':
+      return 'bg-emerald-100 text-emerald-700';
+    case '1-30':
+      return 'bg-amber-100 text-amber-700';
+    case '31-60':
+      return 'bg-orange-100 text-orange-700';
+    case '61-90':
+      return 'bg-red-100 text-red-700';
+    case '90+':
+      return 'bg-rose-100 text-rose-800';
+    default:
+      return 'bg-gray-100 text-gray-600';
+  }
+}
+
 function SupplierDetailModal({
   supplier,
   onClose,
@@ -460,10 +524,12 @@ function SupplierDetailModal({
   const statusColor = getStatusColor(statusText);
   const statusIcon = getStatusIcon(statusText);
   const invoices: Bill[] = supplier.invoices || supplier.bills || [];
+  const totalInvoiced = invoices.reduce((sum, inv) => sum + (Number(inv.totalAmount) || 0), 0);
+  const totalPaid = invoices.reduce((sum, inv) => sum + (Number(inv.paidAmount) || 0), 0);
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 md:p-4">
-      <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden shadow-2xl">
+      <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden shadow-2xl">
         <div className="flex items-start justify-between px-4 md:px-6 py-4 md:py-5 border-b border-gray-100 bg-gradient-to-r from-[#014582]/5 to-transparent">
           <div className="flex items-start gap-3 md:gap-4">
             <div className="p-2 md:p-2.5 rounded-xl bg-orange-100">
@@ -488,16 +554,24 @@ function SupplierDetailModal({
         </div>
 
         <div className="p-4 md:p-6 overflow-y-auto max-h-[calc(90vh-120px)]">
-          <div className="grid grid-cols-2 gap-3 md:gap-4 mb-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-4">
+            <div className="bg-slate-50 rounded-xl p-3 md:p-4">
+              <p className="text-[10px] md:text-xs text-gray-500">Invoiced</p>
+              <p className="text-base md:text-lg font-bold text-gray-800">{formatCurrency(totalInvoiced)}</p>
+            </div>
+            <div className="bg-emerald-50 rounded-xl p-3 md:p-4">
+              <p className="text-[10px] md:text-xs text-gray-500">Paid</p>
+              <p className="text-base md:text-lg font-bold text-emerald-600">{formatCurrency(totalPaid)}</p>
+            </div>
             <div className="bg-red-50 rounded-xl p-3 md:p-4">
               <p className="text-[10px] md:text-xs text-gray-500">Outstanding</p>
-              <p className="text-lg md:text-xl font-bold text-red-600">
+              <p className="text-base md:text-lg font-bold text-red-600">
                 {formatCurrency(supplier.outstandingAmount || 0)}
               </p>
             </div>
             <div className="bg-orange-50 rounded-xl p-3 md:p-4">
               <p className="text-[10px] md:text-xs text-gray-500">Open Invoices</p>
-              <p className="text-lg md:text-xl font-bold text-orange-600">{invoices.length}</p>
+              <p className="text-base md:text-lg font-bold text-orange-600">{invoices.length}</p>
             </div>
           </div>
 
@@ -517,46 +591,93 @@ function SupplierDetailModal({
           </div>
 
           <div className="border-t border-gray-100 pt-4">
-            <h4 className="text-sm font-bold text-gray-700 mb-3">Open Purchase Invoices</h4>
+            <h4 className="text-sm font-bold text-gray-700 mb-1">Open Purchase Invoices</h4>
+            <p className="text-[11px] text-gray-400 mb-3">
+              Terms drive due date · days left / overdue and aging bucket update from that due date
+            </p>
             {invoices.length === 0 ? (
               <p className="text-sm text-gray-400">No open invoices</p>
             ) : (
-              <div className="space-y-2 max-h-64 overflow-y-auto">
-                {invoices.map((invoice) => (
-                  <div
-                    key={invoice.id}
-                    className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-lg border border-gray-100 hover:bg-gray-50"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-800 truncate">
-                        {invoice.invoiceNumber || invoice.billNumber}
-                      </p>
-                      <p className="text-[11px] text-gray-400">
-                        {invoice.documentLabel || (invoice.source === 'purchaseInvoice' ? 'Purchase Invoice' : 'Vendor Bill')}
-                        {' · '}Due {formatDate(invoice.dueDate)}
-                      </p>
-                    </div>
-                    <div className="text-right flex-shrink-0 flex items-center gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-red-600">
+              <div className="overflow-x-auto rounded-xl border border-gray-100">
+                <table className="w-full text-left text-xs min-w-[720px]">
+                  <thead>
+                    <tr className="bg-gray-50 text-[10px] uppercase tracking-wide text-gray-500 font-bold border-b border-gray-100">
+                      <th className="p-2.5">Invoice</th>
+                      <th className="p-2.5">Invoice Date</th>
+                      <th className="p-2.5">Terms</th>
+                      <th className="p-2.5">Due Date</th>
+                      <th className="p-2.5">Timing</th>
+                      <th className="p-2.5 text-right">Original</th>
+                      <th className="p-2.5 text-right">Paid</th>
+                      <th className="p-2.5 text-right">Balance</th>
+                      <th className="p-2.5">Status</th>
+                      <th className="p-2.5" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {invoices.map((invoice) => (
+                      <tr key={invoice.id} className="hover:bg-gray-50/80">
+                        <td className="p-2.5">
+                          <p className="font-semibold text-gray-800">
+                            {invoice.invoiceNumber || invoice.billNumber}
+                          </p>
+                          <p className="text-[10px] text-gray-400">
+                            {invoice.documentLabel ||
+                              (invoice.source === 'purchaseInvoice' ? 'Purchase Invoice' : 'Vendor Bill')}
+                          </p>
+                        </td>
+                        <td className="p-2.5 text-gray-600">{formatDate(invoice.date)}</td>
+                        <td className="p-2.5 text-gray-700 font-medium">
+                          {invoice.paymentTerms || '—'}
+                        </td>
+                        <td className="p-2.5 text-gray-600">{formatDate(invoice.dueDate)}</td>
+                        <td className="p-2.5">
+                          <div className="flex flex-col gap-1">
+                            <span
+                              className={`inline-flex w-fit px-1.5 py-0.5 rounded text-[10px] font-bold ${agingTone(invoice.agingBucket)}`}
+                            >
+                              {invoice.agingBucket || 'Current'}
+                            </span>
+                            <span
+                              className={`text-[10px] font-medium ${
+                                (invoice.daysPastDue || 0) > 0 ? 'text-red-600' : 'text-emerald-600'
+                              }`}
+                            >
+                              {timingLabel(invoice)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="p-2.5 text-right font-medium text-gray-800">
+                          {formatCurrency(invoice.totalAmount)}
+                        </td>
+                        <td className="p-2.5 text-right font-medium text-emerald-600">
+                          {formatCurrency(invoice.paidAmount)}
+                        </td>
+                        <td className="p-2.5 text-right font-bold text-red-600">
                           {formatCurrency(invoice.outstanding)}
-                        </p>
-                        <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${getStatusColor(invoice.status)}`}>
-                          {invoice.status}
-                        </span>
-                      </div>
-                      {invoice.outstanding > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onPayInvoice(invoice)}
-                          className="px-2.5 py-1 text-[10px] font-semibold bg-green-600 text-white rounded-lg hover:bg-green-700"
-                        >
-                          Pay
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                        </td>
+                        <td className="p-2.5">
+                          <span
+                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${getStatusColor(invoice.status)}`}
+                          >
+                            {invoice.status}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-right">
+                          {invoice.outstanding > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onPayInvoice(invoice)}
+                              className="px-2.5 py-1 text-[10px] font-semibold bg-green-600 text-white rounded-lg hover:bg-green-700"
+                            >
+                              Pay
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

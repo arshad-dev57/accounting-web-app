@@ -2,8 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { 
   ArrowLeft, Search, Calendar, Package, Truck, 
   CheckCircle, Loader2, X, ChevronLeft, ChevronRight, AlertCircle, Plus
@@ -51,8 +51,11 @@ interface LineDraft {
   unit?: string;
 }
 
-export default function CreateDeliveryPage() {
+function CreateDeliveryPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const routedOrderId = searchParams.get('orderId') || '';
+  const routedOrder = searchParams.get('order') || '';
   const locationCtx = useLocationOptional();
 
   // Pending orders list state
@@ -75,6 +78,7 @@ export default function CreateDeliveryPage() {
 
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [orderPrefillDone, setOrderPrefillDone] = useState(false);
 
   // Default delivery date to today
   useEffect(() => {
@@ -136,6 +140,87 @@ export default function CreateDeliveryPage() {
     setSearchQuery(val);
     setCurrentPage(1);
   };
+
+  const applySelectedOrder = useCallback((order: PendingOrder) => {
+    setSelectedOrders([order]);
+    setFormError('');
+    const items = order.remainingItems || order.items || [];
+    const newDrafts: LineDraft[] = items.map((item) => {
+      const remainingQty =
+        item.remainingQuantity !== undefined
+          ? item.remainingQuantity
+          : Math.max(0, item.orderedQuantity - (item.deliveredQuantity || 0));
+
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        productId: item.productId,
+        productName: item.productName,
+        sku: item.sku,
+        orderQuantity: item.orderedQuantity || item.remainingQuantity || 1,
+        deliveredQuantity: item.deliveredQuantity || 0,
+        remainingQuantity: remainingQty,
+        deliveryQuantity: remainingQty > 0 ? remainingQty : 0,
+        selected: remainingQty > 0,
+        unit: item.unit || 'Pcs',
+      };
+    });
+    setLineDrafts(newDrafts);
+  }, []);
+
+  // Prefill from Sales Order "Create Delivery"
+  useEffect(() => {
+    if (orderPrefillDone || (!routedOrderId && !routedOrder)) {
+      if (!routedOrderId && !routedOrder) setOrderPrefillDone(true);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = localStorage.getItem('auth_token');
+        const headers: HeadersInit = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        const searchKey = routedOrder || routedOrderId;
+        const params = new URLSearchParams({ page: '1', limit: '30', search: searchKey });
+        const response = await fetch(`/api/deliveries/available-orders?${params.toString()}`, {
+          headers,
+        });
+        const result = await response.json();
+        if (cancelled) return;
+
+        const rows: PendingOrder[] = Array.isArray(result.data) ? result.data : [];
+        const match =
+          rows.find((row) => row.id === routedOrderId) ||
+          rows.find((row) => row.orderNumber === routedOrder || row.orderNumber === routedOrderId) ||
+          rows[0] ||
+          null;
+
+        if (!match) {
+          setFormError(
+            'This sales order has no remaining quantity to deliver, or it is not available for delivery.'
+          );
+          setOrderPrefillDone(true);
+          return;
+        }
+
+        applySelectedOrder(match);
+        setPendingOrders(rows);
+        setSearchQuery(match.orderNumber || searchKey);
+      } catch (err: any) {
+        if (!cancelled) {
+          setFormError(err?.message || 'Failed to load sales order for delivery');
+        }
+      } finally {
+        if (!cancelled) setOrderPrefillDone(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [routedOrderId, routedOrder, orderPrefillDone, applySelectedOrder]);
 
   // Toggle order selection (select / deselect) with same customer validation
   const handleToggleSelectOrder = (order: PendingOrder) => {
@@ -668,5 +753,19 @@ export default function CreateDeliveryPage() {
         </form>
       )}
     </div>
+  );
+}
+
+export default function CreateDeliveryPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[40vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-[#014582]" />
+        </div>
+      }
+    >
+      <CreateDeliveryPageInner />
+    </Suspense>
   );
 }

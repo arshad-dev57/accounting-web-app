@@ -202,6 +202,7 @@ export const purchaseOrderService = {
     limit?: number;
     search?: string;
     status?: string;
+    supplierId?: string;
     fromDate?: string;
     toDate?: string;
     sortBy?: string;
@@ -622,11 +623,13 @@ export const purchaseOrderService = {
   // ─── Get orders by supplier ──────────────────────────────
   getOrdersBySupplier: async (supplierId: string): Promise<PurchaseOrderModel[]> => {
     try {
-      const response = await apiClient.get(`/api/purchase/orders/supplier/${supplierId}`);
-      if (!response.success) {
-        throw new Error(response.message || 'Failed to fetch orders');
-      }
-      return response.data?.data || [];
+      const result = await purchaseOrderService.getOrders({
+        supplierId,
+        limit: 200,
+        sortBy: 'orderDate',
+        sortOrder: 'desc',
+      });
+      return result.data || [];
     } catch (error: any) {
       console.error('Get orders by supplier error:', error);
       throw new Error(error.message || 'Failed to fetch orders');

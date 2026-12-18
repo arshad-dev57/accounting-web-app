@@ -2,8 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { 
   ArrowLeft, Search, Package, Truck, Receipt, PenLine, User, FileText,
   CheckCircle, Loader2, X, ChevronLeft, ChevronRight, AlertCircle
@@ -77,13 +77,65 @@ interface ManualCustomer {
   shippingAddress?: string;
 }
 
-export default function CreateInvoicePage() {
+function mapInvoiceSourceRow(r: any, type: 'order' | 'delivery'): SourceDocument {
+  return {
+    id: r.id,
+    docNumber: r.orderNumber || r.deliveryNumber || r.salesOrderNumber || r.id,
+    type,
+    customerName: r.customerName || r.customer?.name || 'Unknown Customer',
+    customerEmail: r.customerEmail || r.customer?.email,
+    customerPhone: r.customerPhone || r.customer?.phone,
+    customerId: r.customerId || r.customer?.id,
+    date: r.orderDate || r.deliveryDate || r.createdAt,
+    status: r.orderStatus || r.deliveryStatus || 'Pending',
+    locationId: r.locationId,
+    items: (r.items || []).map((item: any) => ({
+      id: item.id,
+      productId: item.productId,
+      productName: item.productName || item.product?.name || 'Product',
+      sku: item.sku || item.product?.sku || '',
+      quantity:
+        item.remainingQuantity ??
+        item.maxQuantity ??
+        item.quantity ??
+        item.deliveredQuantity ??
+        item.orderedQuantity ??
+        1,
+      unitPrice:
+        item.unitPrice !== undefined && item.unitPrice !== null
+          ? Number(item.unitPrice)
+          : item.price || item.product?.sellingPrice || 0,
+      discount: Number(item.discount || 0),
+      taxRate: Number(item.taxRate || 0),
+      orderedQuantity: item.orderedQuantity,
+      deliveredQuantity: item.deliveredQuantity,
+      invoicedQuantity: item.invoicedQuantity,
+      remainingQuantity: item.remainingQuantity,
+    })),
+  };
+}
+
+function CreateInvoicePageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const routedSource = searchParams.get('source');
+  const routedOrderId = searchParams.get('orderId') || '';
+  const routedOrder = searchParams.get('order') || '';
+  const routedDeliveryId = searchParams.get('deliveryId') || '';
+  const routedDelivery = searchParams.get('delivery') || '';
   const { formatAmount, symbol: currencySymbol } = useCurrency();
 
+  const initialTab: 'orders' | 'deliveries' | 'manual' =
+    routedSource === 'delivery' || routedDeliveryId || routedDelivery
+      ? 'deliveries'
+      : routedSource === 'manual'
+        ? 'manual'
+        : 'orders';
+
   // Tab: orders vs deliveries vs manual
-  const [sourceTab, setSourceTab] = useState<'orders' | 'deliveries' | 'manual'>('orders');
+  const [sourceTab, setSourceTab] = useState<'orders' | 'deliveries' | 'manual'>(initialTab);
   const isManual = sourceTab === 'manual';
+  const [sourcePrefillDone, setSourcePrefillDone] = useState(false);
 
   // Sources list state
   const [availableDocs, setAvailableDocs] = useState<SourceDocument[]>([]);
@@ -166,38 +218,8 @@ export default function CreateInvoicePage() {
 
       if (result.success) {
         const rows = Array.isArray(result.data) ? result.data : [];
-        const formatted: SourceDocument[] = rows.map((r: any) => ({
-          id: r.id,
-          docNumber: r.orderNumber || r.deliveryNumber || r.salesOrderNumber || r.id,
-          type: sourceTab === 'orders' ? 'order' : 'delivery',
-          customerName: r.customerName || r.customer?.name || 'Unknown Customer',
-          customerEmail: r.customerEmail || r.customer?.email,
-          customerPhone: r.customerPhone || r.customer?.phone,
-          customerId: r.customerId || r.customer?.id,
-          date: r.orderDate || r.deliveryDate || r.createdAt,
-          status: r.orderStatus || r.deliveryStatus || 'Pending',
-          locationId: r.locationId,
-          items: (r.items || []).map((item: any) => ({
-            id: item.id,
-            productId: item.productId,
-            productName: item.productName || item.product?.name || 'Product',
-            sku: item.sku || item.product?.sku || '',
-            quantity:
-              item.remainingQuantity ??
-              item.maxQuantity ??
-              item.quantity ??
-              item.deliveredQuantity ??
-              item.orderedQuantity ??
-              1,
-            unitPrice: item.unitPrice !== undefined && item.unitPrice !== null ? Number(item.unitPrice) : (item.price || item.product?.sellingPrice || 0),
-            discount: Number(item.discount || 0),
-            taxRate: Number(item.taxRate || 0),
-            orderedQuantity: item.orderedQuantity,
-            deliveredQuantity: item.deliveredQuantity,
-            invoicedQuantity: item.invoicedQuantity,
-            remainingQuantity: item.remainingQuantity,
-          })),
-        }));
+        const type = sourceTab === 'orders' ? 'order' : 'delivery';
+        const formatted: SourceDocument[] = rows.map((r: any) => mapInvoiceSourceRow(r, type));
 
         setAvailableDocs(formatted);
         const pag = result.pagination;
@@ -305,6 +327,115 @@ export default function CreateInvoicePage() {
     });
   };
 
+  const buildLineDraftsForDoc = (doc: SourceDocument): LineDraft[] =>
+    doc.items
+      .map((item) => {
+        const qty = Number(
+          (item as any).remainingQuantity ??
+            (item as any).maxQuantity ??
+            item.quantity ??
+            1
+        );
+        return {
+          sourceId: doc.id,
+          sourceType: doc.type,
+          docNumber: doc.docNumber,
+          orderId: doc.type === 'order' ? doc.id : undefined,
+          deliveryId: doc.type === 'delivery' ? doc.id : undefined,
+          productId: item.productId,
+          productName: item.productName,
+          sku: item.sku,
+          maxQuantity: qty,
+          quantity: qty,
+          unitPrice: item.unitPrice || 0,
+          discount: item.discount || 0,
+          taxRate: item.taxRate || 0,
+          selected: qty > 0,
+        };
+      })
+      .filter((d) => d.maxQuantity > 0);
+
+  const applySelectedDoc = useCallback((doc: SourceDocument) => {
+    setSelectedDocs([doc]);
+    setFormError('');
+    setLineDrafts(buildLineDraftsForDoc(doc));
+  }, []);
+
+  // Prefill from Sales Order / Delivery "Create Invoice"
+  useEffect(() => {
+    if (sourcePrefillDone) return;
+    const isOrderPrefill = Boolean(routedOrderId || routedOrder);
+    const isDeliveryPrefill = Boolean(routedDeliveryId || routedDelivery);
+    if (!isOrderPrefill && !isDeliveryPrefill) {
+      setSourcePrefillDone(true);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = localStorage.getItem('auth_token');
+        const headers: HeadersInit = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        const type: 'order' | 'delivery' = isDeliveryPrefill ? 'delivery' : 'order';
+        const searchKey = isDeliveryPrefill
+          ? routedDelivery || routedDeliveryId
+          : routedOrder || routedOrderId;
+        const sourceId = isDeliveryPrefill ? routedDeliveryId : routedOrderId;
+        const endpoint =
+          type === 'order'
+            ? '/api/sales-invoices/available-orders'
+            : '/api/sales-invoices/available-deliveries';
+
+        const params = new URLSearchParams({ page: '1', limit: '30', search: searchKey });
+        const response = await fetch(`${endpoint}?${params.toString()}`, { headers });
+        const result = await response.json();
+        if (cancelled) return;
+
+        const rows = Array.isArray(result.data) ? result.data : [];
+        const formatted = rows.map((r: any) => mapInvoiceSourceRow(r, type));
+        const match =
+          formatted.find((row) => row.id === sourceId) ||
+          formatted.find((row) => row.docNumber === searchKey) ||
+          formatted[0] ||
+          null;
+
+        if (!match) {
+          setFormError(
+            type === 'order'
+              ? 'This sales order is not available for invoicing (already invoiced or not eligible).'
+              : 'This delivery is not available for invoicing.'
+          );
+          setSourcePrefillDone(true);
+          return;
+        }
+
+        setSourceTab(type === 'order' ? 'orders' : 'deliveries');
+        setAvailableDocs(formatted);
+        setSearchQuery(match.docNumber || searchKey);
+        applySelectedDoc(match);
+      } catch (err: any) {
+        if (!cancelled) {
+          setFormError(err?.message || 'Failed to load source document for invoice');
+        }
+      } finally {
+        if (!cancelled) setSourcePrefillDone(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    sourcePrefillDone,
+    routedOrderId,
+    routedOrder,
+    routedDeliveryId,
+    routedDelivery,
+    applySelectedDoc,
+  ]);
+
   // Toggle selection of a source document (Order or Delivery)
   const handleToggleSelectDoc = (doc: SourceDocument) => {
     const isAlreadySelected = selectedDocs.some((d) => d.id === doc.id);
@@ -334,33 +465,7 @@ export default function CreateInvoicePage() {
     // Select doc and build line drafts
     setSelectedDocs((prev) => [...prev, doc]);
     setFormError('');
-
-    const newDrafts: LineDraft[] = doc.items.map((item) => {
-      const qty = Number(
-        (item as any).remainingQuantity ??
-          (item as any).maxQuantity ??
-          item.quantity ??
-          1
-      );
-      return {
-        sourceId: doc.id,
-        sourceType: doc.type,
-        docNumber: doc.docNumber,
-        orderId: doc.type === 'order' ? doc.id : undefined,
-        deliveryId: doc.type === 'delivery' ? doc.id : undefined,
-        productId: item.productId,
-        productName: item.productName,
-        sku: item.sku,
-        maxQuantity: qty,
-        quantity: qty,
-        unitPrice: item.unitPrice || 0,
-        discount: item.discount || 0,
-        taxRate: item.taxRate || 0,
-        selected: qty > 0,
-      };
-    }).filter((d) => d.maxQuantity > 0);
-
-    setLineDrafts((prev) => [...prev, ...newDrafts]);
+    setLineDrafts((prev) => [...prev, ...buildLineDraftsForDoc(doc)]);
   };
 
   // Handle line draft changes
@@ -1312,5 +1417,19 @@ export default function CreateInvoicePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function CreateInvoicePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[40vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-[#014582]" />
+        </div>
+      }
+    >
+      <CreateInvoicePageInner />
+    </Suspense>
   );
 }

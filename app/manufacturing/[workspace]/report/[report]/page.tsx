@@ -1,6 +1,5 @@
 'use client';
 
-// Manufacturing report view. Filters come from backend report filterDefs.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';

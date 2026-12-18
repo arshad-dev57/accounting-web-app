@@ -2,14 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-/**
- * Stock Ledger — query-report style:
- * Filters (From/To, Item, Warehouse, Voucher #) → Run →
- * Date | Item | Item Name | Warehouse | Voucher Type | Voucher # |
- * In Qty | Out Qty | Balance Qty | Valuation Rate | Balance Value
- */
-
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -23,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { stockService, type StockMovement } from '../../api/stock/routes';
+import { stockService, type StockLedgerMovement, type StockLedgerQuery, type StockLedgerResponse } from '../../api/stock/routes';
 import { productService, type Product } from '../../api/product/route';
 import { useLocation } from '@/lib/location-context';
 import { useCompanyOptional } from '@/lib/company-context';
@@ -37,10 +31,8 @@ import {
 import { ReportPagination } from '@/components/warehouse/ReportPagination';
 import { DEFAULT_PRODUCT_PAGE_SIZE } from '@/lib/product-pagination';
 import {
-  movementDirection,
   movementDocumentHref,
   movementParticulars,
-  movementQty,
   movementTypeLabel,
   productIdOf,
 } from '@/lib/stock-ledger-helpers';
@@ -71,12 +63,13 @@ function dateTimeLabel(value?: string) {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'UTC',
   });
 }
 
 function periodText(from: string, to: string) {
   if (!from && !to) return 'All dates';
-  if (from && to) return `${dateTimeLabel(from).slice(0, 12)} – ${dateTimeLabel(to).slice(0, 12)}`;
+  if (from && to) return `${from} – ${to}`;
   if (from) return `From ${from}`;
   return `Until ${to}`;
 }
@@ -84,108 +77,54 @@ function periodText(from: string, to: string) {
 function fmtQty(n: number) {
   return Number(n || 0).toLocaleString(undefined, {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 3,
+    maximumFractionDigits: 6,
   });
 }
 
-function fmtMoney(n: number | null | undefined) {
+function fmtMoney(n: number | null | undefined, precision = 2) {
   if (n == null || Number.isNaN(n)) return '—';
   return Number(n).toLocaleString(undefined, {
     minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: precision,
   });
 }
 
 function warehouseName(
   locationId: string | undefined,
-  locations: Array<{ id: string; name: string }>,
-  fallback: string
+  locations: Array<{ id: string; name: string }>
 ) {
-  if (!locationId) return fallback;
-  return locations.find((l) => l.id === locationId)?.name || fallback;
+  if (!locationId) return 'Unassigned';
+  return locations.find((l) => l.id === locationId)?.name || 'Unknown warehouse';
 }
 
 function toLedgerLines(
-  movements: StockMovement[],
-  locations: Array<{ id: string; name: string }>,
-  locationFallback: string
-): {
-  lines: StockLedgerLine[];
-  openingBalance: number | null;
-  closingBalance: number | null;
-  totalIn: number;
-  totalOut: number;
-} {
-  let totalIn = 0;
-  let totalOut = 0;
-
-  const chronological = [...movements].sort((a, b) => {
-    const ta = new Date(a.movementDate || a.createdAt || 0).getTime();
-    const tb = new Date(b.movementDate || b.createdAt || 0).getTime();
-    if (ta !== tb) return ta - tb;
-    return String(a.id || a._id || '').localeCompare(String(b.id || b._id || ''));
-  });
-
-  // Running balance per product+warehouse when multiple items are shown
-  const running = new Map<string, number>();
-  let openingBalance: number | null = null;
-  let closingBalance: number | null = null;
-  const productIds = new Set(chronological.map((m) => productIdOf(m) || m.productId).filter(Boolean));
-  const singleProduct = productIds.size === 1;
-
-  if (singleProduct && chronological.length) {
-    openingBalance = Number(chronological[0].previousStock ?? 0);
-  }
-
-  const lines: StockLedgerLine[] = chronological.map((m) => {
-    const dir = movementDirection(m);
-    const qty = movementQty(m);
-    if (dir === 'in') totalIn += qty;
-    else totalOut += qty;
-
-    const pKey = `${productIdOf(m) || m.productId}|${m.locationId || ''}`;
-    let balance: number | null = null;
-    if (m.newStock != null && !Number.isNaN(Number(m.newStock))) {
-      balance = Number(m.newStock);
-      running.set(pKey, balance);
-    } else {
-      const prev = running.has(pKey)
-        ? running.get(pKey)!
-        : Number(m.previousStock ?? 0);
-      balance = dir === 'in' ? prev + qty : prev - qty;
-      running.set(pKey, balance);
-    }
-    closingBalance = balance;
-
-    const unitCost = m.unitCost != null ? Number(m.unitCost) : undefined;
-    const stockValue =
-      balance != null && unitCost != null ? balance * unitCost : m.totalValue != null ? Number(m.totalValue) : null;
-    const valueChange =
-      unitCost != null ? (dir === 'in' ? qty : -qty) * unitCost : m.totalValue != null ? Number(m.totalValue) : null;
-
-    return {
-      date: m.movementDate || m.createdAt || '',
-      productId: productIdOf(m) || m.productId,
-      productName: m.productName || m.product?.name || '—',
-      sku: m.product?.sku,
-      warehouse: warehouseName(m.locationId, locations, locationFallback),
-      reference: m.reference || undefined,
-      particulars: movementParticulars(m),
-      voucherType: movementTypeLabel(m),
-      documentHref: movementDocumentHref(m) || undefined,
-      partyName: m.supplierName || m.customerName || undefined,
-      type: dir === 'in' ? 'stock_in' : 'stock_out',
-      qtyIn: dir === 'in' ? qty : 0,
-      qtyOut: dir === 'out' ? qty : 0,
-      balance,
-      uom: m.uom,
-      unitCost,
-      stockValue,
-      valueChange,
-    };
-  });
-
-  return { lines, openingBalance, closingBalance, totalIn, totalOut };
+  movements: StockLedgerMovement[],
+  locations: Array<{ id: string; name: string }>
+): StockLedgerLine[] {
+  return movements.map((movement) => ({
+    id: movement.id,
+    date: movement.movementDate || movement.createdAt || '',
+    productId: productIdOf(movement),
+    productName: movement.productName,
+    sku: movement.sku,
+    warehouse: warehouseName(movement.locationId, locations),
+    reference: movement.reference || undefined,
+    particulars: movementParticulars(movement),
+    voucherType: movementTypeLabel(movement),
+    documentHref: movement.sourceDocumentMissing ? undefined : movementDocumentHref(movement) || undefined,
+    sourceDocumentMissing: movement.sourceDocumentMissing,
+    sourceCost: movement.sourceCost,
+    costBasis: movement.movementType === 'PRODUCTION_RECEIPT' ? movement.notes?.split('Cost basis: ')[1] : undefined,
+    partyName: movement.supplierName || movement.customerName || undefined,
+    type: movement.type,
+    qtyIn: movement.qtyIn,
+    qtyOut: movement.qtyOut,
+    balance: movement.balance,
+    uom: movement.uom,
+    unitCost: movement.transactionRate ?? undefined,
+    stockValue: movement.balanceValue,
+    valueChange: movement.valueChange,
+  }));
 }
 
 function StockLedgerPageInner() {
@@ -196,9 +135,7 @@ function StockLedgerPageInner() {
 
   const {
     locations,
-    selectedLocation,
     locationIdForApi,
-    isAllLocations,
   } = useLocation();
   const companyCtx = useCompanyOptional();
   const activeCompanyName = companyCtx?.activeCompany?.name?.trim() || '';
@@ -223,26 +160,21 @@ function StockLedgerPageInner() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [hydratingProduct, setHydratingProduct] = useState(Boolean(urlProductId));
 
-  const [loading, setLoading] = useState(true);
-  const [hasRun, setHasRun] = useState(true);
-  const [movements, setMovements] = useState<StockMovement[]>([]);
-  const [productMeta, setProductMeta] = useState<{
-    id: string;
-    name: string;
-    sku?: string;
-    stockUnitName?: string;
+  const [costing, setCosting] = useState<StockLedgerQuery['costing']>('posted');
+  const [draftCosting, setDraftCosting] = useState<StockLedgerQuery['costing']>('posted');
+  const [loaded, setLoaded] = useState<{
+    requestKey: string;
+    result: StockLedgerResponse | null;
+    error: string;
   } | null>(null);
   const [branding, setBranding] = useState<PdfBranding | null>(null);
   const [exporting, setExporting] = useState<ExportKind>(null);
+  const [printData, setPrintData] = useState<StockLedgerReportData | null>(null);
   const [runKey, setRunKey] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PRODUCT_PAGE_SIZE);
-
-  const locationLabel = isAllLocations
-    ? warehouseFilter
-      ? locations.find((l) => l.id === warehouseFilter)?.name || 'Selected warehouse'
-      : 'All Warehouses'
-    : selectedLocation?.name || 'Selected warehouse';
+  const appliedLocation = warehouseFilter || locationIdForApi || '';
+  const locationLabel = appliedLocation ? warehouseName(appliedLocation, locations) : 'All Warehouses';
 
   const syncProductUrl = useCallback(
     (productId: string | null) => {
@@ -262,24 +194,23 @@ function StockLedgerPageInner() {
       setSelectedProduct(p);
       setProductQuery('');
       setProductOpen(false);
-      syncProductUrl(pid(p));
     },
-    [syncProductUrl]
+    []
   );
 
   const clearProduct = useCallback(() => {
     setSelectedProduct(null);
-    setProductMeta(null);
     setProductQuery('');
     setProductResults([]);
     setProductOpen(false);
-    syncProductUrl(null);
-  }, [syncProductUrl]);
+    setDraftCosting('posted');
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     async function hydrate() {
       if (!urlProductId) {
+        setSelectedProduct(null);
         setHydratingProduct(false);
         return;
       }
@@ -338,88 +269,56 @@ function StockLedgerPageInner() {
   );
 
   const runReport = useCallback(() => {
+    if (draftFrom && draftTo && draftFrom > draftTo) {
+      toast.error('From Posting Date must be on or before To Posting Date.');
+      return;
+    }
     setFromDate(draftFrom);
     setToDate(draftTo);
     setVoucherNo(draftVoucher.trim());
     setWarehouseFilter(draftWarehouse);
-    setHasRun(true);
-    setRunKey((k) => k + 1);
-  }, [draftFrom, draftTo, draftVoucher, draftWarehouse]);
+    setCosting(selectedProduct ? draftCosting : 'posted');
+    setPage(1);
+    syncProductUrl(pid(selectedProduct) || null);
+    setRunKey((key) => key + 1);
+  }, [draftFrom, draftTo, draftVoucher, draftWarehouse, selectedProduct, draftCosting, syncProductUrl]);
 
-  const loadLedger = useCallback(async () => {
-    if (!hasRun) return;
-    setLoading(true);
-    try {
-      const productId = pid(selectedProduct) || urlProductId;
-      const loc =
-        warehouseFilter ||
-        locationIdForApi ||
-        undefined;
+  const filters: StockLedgerQuery = useMemo(() => ({
+    productId: urlProductId,
+    locationId: appliedLocation,
+    startDate: fromDate,
+    endDate: toDate,
+    voucher: voucherNo,
+    costing: urlProductId ? costing : 'posted',
+  }), [urlProductId, appliedLocation, fromDate, toDate, voucherNo, costing]);
 
-      let rows: StockMovement[] = [];
-
-      if (productId) {
-        const res = await stockService.getProductHistory(productId, {
-          page: 1,
-          limit: 500,
-          startDate: fromDate || undefined,
-          endDate: toDate || undefined,
-          locationId: loc,
-          order: 'asc',
-        });
-        rows = res.data || [];
-        setProductMeta(
-          res.product || {
-            id: productId,
-            name: selectedProduct?.name || '',
-            sku: selectedProduct?.sku,
-            stockUnitName:
-              selectedProduct?.stockUnitName || selectedProduct?.stockUnit,
-          }
-        );
-      } else {
-        const res = await stockService.getMovements({
-          page: 1,
-          limit: 500,
-          locationId: loc,
-          startDate: fromDate || undefined,
-          endDate: toDate || undefined,
-          order: 'asc',
-          search: voucherNo || undefined,
-        });
-        rows = res.data || [];
-        setProductMeta(null);
-      }
-
-      if (voucherNo && productId) {
-        const q = voucherNo.toLowerCase();
-        rows = rows.filter((m) => (m.reference || '').toLowerCase().includes(q));
-      }
-
-      setMovements(rows);
-    } catch (err: any) {
-      console.error(err);
-      toast.error(err?.message || 'Failed to load stock ledger');
-      setMovements([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    hasRun,
-    selectedProduct,
-    urlProductId,
-    warehouseFilter,
-    locationIdForApi,
-    fromDate,
-    toDate,
-    voucherNo,
-    runKey,
-  ]);
+  const requestKey = JSON.stringify([filters, page, pageSize, runKey, companyCtx?.activeCompany?.id]);
+  const loading = loaded?.requestKey !== requestKey;
+  const result = loading ? null : loaded?.result ?? null;
+  const error = loading ? '' : loaded?.error ?? '';
 
   useEffect(() => {
-    if (hydratingProduct) return;
-    void loadLedger();
-  }, [loadLedger, hydratingProduct]);
+    let active = true;
+    stockService.getLedger(filters, { page, limit: pageSize })
+      .then((response) => {
+        if (!active) return;
+        const lastPage = Math.max(1, response.pagination.pages);
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setLoaded({ requestKey, result: response, error: '' });
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setLoaded({
+          requestKey,
+          result: null,
+          error: err instanceof Error ? err.message : 'Failed to load stock ledger',
+        });
+      });
+    return () => { active = false; };
+  }, [filters, page, pageSize, requestKey]);
 
   useEffect(() => {
     void loadPdfBranding()
@@ -434,44 +333,26 @@ function StockLedgerPageInner() {
       .catch(() => setBranding(null));
   }, [activeCompanyName]);
 
-  // Default warehouse filter to header location when single warehouse selected
-  useEffect(() => {
-    if (!isAllLocations && locationIdForApi && !draftWarehouse) {
-      setDraftWarehouse(locationIdForApi);
-    }
-  }, [isAllLocations, locationIdForApi, draftWarehouse]);
+  const ledger = result?.summary;
+  const ledgerPageLines = useMemo(() => toLedgerLines(result?.data || [], locations), [result, locations]);
+  const totalEntries = result?.pagination.total ?? 0;
+  const singleProduct = Boolean(result?.product);
+  const liveFifo = Boolean(ledger?.liveFifo);
+  const fifo = liveFifo || filters.costing === 'fifo';
 
-  const ledger = useMemo(
-    () => toLedgerLines(movements, locations, locationLabel),
-    [movements, locations, locationLabel]
-  );
-  useEffect(() => {
-    setPage(1);
-  }, [movements]);
-  const ledgerPages = Math.max(1, Math.ceil(ledger.lines.length / pageSize) || 1);
-  const ledgerPage = Math.min(page, ledgerPages);
-  const ledgerPageLines = ledger.lines.slice((ledgerPage - 1) * pageSize, ledgerPage * pageSize);
-
-  const singleProduct = Boolean(productMeta || selectedProduct || urlProductId);
-
-  const reportData: StockLedgerReportData = useMemo(
-    () => ({
-      productName: productMeta?.name || selectedProduct?.name,
-      productSku: productMeta?.sku || selectedProduct?.sku,
-      unitName:
-        productMeta?.stockUnitName ||
-        selectedProduct?.stockUnitName ||
-        selectedProduct?.stockUnit,
+  function buildReport(response: StockLedgerResponse): StockLedgerReportData {
+    return {
+      productName: response.product?.name,
+      productSku: response.product?.sku,
+      unitName: response.product?.stockUnitName,
       locationLabel,
       periodLabel: periodText(fromDate, toDate),
-      openingBalance: ledger.openingBalance,
-      closingBalance: ledger.closingBalance,
-      totalIn: ledger.totalIn,
-      totalOut: ledger.totalOut,
-      lines: ledger.lines,
-    }),
-    [productMeta, selectedProduct, locationLabel, fromDate, toDate, ledger]
-  );
+      voucher: voucherNo,
+      fifo: response.summary.liveFifo || filters.costing === 'fifo',
+      ...response.summary,
+      lines: toLedgerLines(response.data, locations),
+    };
+  }
 
   const ensureBranding = async (): Promise<PdfBranding | null> => {
     try {
@@ -489,40 +370,44 @@ function StockLedgerPageInner() {
   };
 
   const handlePrint = async () => {
-    if (!reportRef.current) return;
+    const win = window.open('', '_blank', 'width=1100,height=800');
+    if (!win) {
+      toast.error('Pop-up blocked. Allow pop-ups to print.');
+      return;
+    }
     setExporting('print');
     try {
-      await ensureBranding();
-      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-      const win = window.open('', '_blank', 'width=1100,height=800');
-      if (!win) {
-        toast.error('Pop-up blocked. Allow pop-ups to print.');
-        return;
-      }
-      win.document.open();
-      win.document.write(`<!doctype html><html><head><meta charset="utf-8" /><title>Stock Ledger</title>
-<style>
-@page { size: A4 landscape; margin: 0; }
-html, body { margin: 0; padding: 0; background: #fff; }
-* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-</style></head><body>${reportRef.current.outerHTML}</body></html>`);
-      win.document.close();
+      const [response, printBranding] = await Promise.all([
+        stockService.getLedger(filters, { export: 'all' }),
+        ensureBranding(),
+      ]);
+      if (win.closed) return;
+      flushSync(() => {
+        setBranding(printBranding);
+        setPrintData(buildReport(response));
+      });
+      const report = reportRef.current;
+      if (!report) throw new Error('Unable to prepare the print report.');
+      const style = win.document.createElement('style');
+      style.textContent = '@page { size: A4 landscape; margin: 0; } body { margin: 0; } tr { break-inside: avoid; }';
+      win.document.title = 'Stock Ledger';
+      win.document.head.append(style);
+      win.document.body.replaceChildren(win.document.importNode(report, true));
       win.focus();
-      setTimeout(() => {
-        try {
-          win.print();
-        } catch {
-          /* ignore */
-        }
-      }, 400);
+      win.print();
+    } catch (err) {
+      win.close();
+      toast.error(err instanceof Error ? err.message : 'Print failed');
     } finally {
-      setTimeout(() => setExporting(null), 800);
+      setPrintData(null);
+      setExporting(null);
     }
   };
 
   const handlePdf = async () => {
     setExporting('pdf');
     try {
+      const reportData = buildReport(await stockService.getLedger(filters, { export: 'all' }));
       const { createBrandedReport } = await import('@/lib/pdf-branding');
       const autoTable = (await import('jspdf-autotable')).default;
       const { doc, margin, startY, accentHex, finalize } = await createBrandedReport({
@@ -554,46 +439,66 @@ html, body { margin: 0; padding: 0; background: #fff; }
       );
       y += 4;
       doc.setTextColor(30, 41, 59);
-      doc.text(
-        `In: ${fmtQty(reportData.totalIn)}   Out: ${fmtQty(reportData.totalOut)}${
-          singleProduct && reportData.openingBalance != null
-            ? `   Opening: ${fmtQty(reportData.openingBalance)}   Closing: ${fmtQty(reportData.closingBalance || 0)}`
-            : ''
-        }`,
-        margin,
-        y
-      );
-      y += 6;
+      if (reportData.openingBalance != null && reportData.closingBalance != null) {
+        doc.text(
+          `Opening: ${fmtQty(reportData.openingBalance)}   Receipts: ${fmtQty(reportData.totalIn ?? 0)}   Issues: ${fmtQty(reportData.totalOut ?? 0)}   Closing: ${fmtQty(reportData.closingBalance)} ${reportData.unitName || ''}`,
+          margin, y
+        );
+        y += 4;
+      }
+      if (reportData.inferredOpening) {
+        doc.text('Opening quantity includes stock from the earliest saved warehouse balance.', margin, y);
+        y += 4;
+      }
+      if (reportData.reconciliation) {
+        doc.text(`Current on-hand: ${fmtQty(reportData.reconciliation.onHand)}   Difference from ledger: ${fmtQty(reportData.reconciliation.difference)} ${reportData.unitName || ''}`, margin, y);
+        y += 4;
+      }
+      if (reportData.voucher) {
+        doc.text(`Voucher No. contains: ${reportData.voucher}`, margin, y);
+        y += 4;
+      }
+      if (reportData.fifo) {
+        doc.text(`${reportData.liveFifo ? 'Posted FIFO' : 'FIFO costing preview'} | Opening value: ${fmtMoney(reportData.openingValue)} | Closing value: ${fmtMoney(reportData.closingValue)}`, margin, y);
+        y += 4;
+        if (reportData.incompleteCost) {
+          doc.text('Some FIFO values are unavailable because the underlying cost history is incomplete.', margin, y);
+          y += 4;
+        }
+      }
+      y += 2;
 
       const head = [
         [
-          'Date',
-          'Item',
+          'Posting Date (UTC)',
+          'Item Code',
           'Item Name',
           'Warehouse',
           'Voucher Type',
-          'Voucher #',
-          'In Qty',
-          'Out Qty',
-          'Balance Qty',
-          'Val. Rate',
-          'Balance Value',
+          'Voucher No.',
+          'Receipt Qty',
+          'Issue Qty',
+          'Warehouse Balance Qty',
+          'Unit Cost',
+          'Value Change',
+          ...(reportData.fifo ? ['FIFO Balance Value'] : []),
         ],
       ];
       const body: string[][] = [];
-      if (singleProduct && reportData.openingBalance != null) {
+      if (reportData.openingBalance != null) {
         body.push([
           '',
           '',
-          'Opening Balance',
+          'Period Opening Balance',
+          reportData.locationLabel || '',
           '',
           '',
-          '',
           '—',
           '—',
-          fmtQty(reportData.openingBalance),
+          `${fmtQty(reportData.openingBalance)} ${reportData.unitName || ''}`,
           '—',
           '—',
+          ...(reportData.fifo ? [fmtMoney(reportData.openingValue)] : []),
         ]);
       }
       for (const line of reportData.lines) {
@@ -602,13 +507,14 @@ html, body { margin: 0; padding: 0; background: #fff; }
           line.sku || '—',
           line.productName,
           line.warehouse || '—',
-          line.voucherType || '—',
+          `${line.voucherType || '—'}${line.sourceDocumentMissing ? ' (source missing)' : ''}`,
           line.reference || '—',
           line.qtyIn ? fmtQty(line.qtyIn) : '—',
           line.qtyOut ? fmtQty(line.qtyOut) : '—',
-          line.balance != null ? fmtQty(line.balance) : '—',
-          line.unitCost != null ? fmtMoney(line.unitCost) : '—',
-          line.stockValue != null ? fmtMoney(line.stockValue) : '—',
+          line.balance != null ? `${fmtQty(line.balance)} ${line.uom || ''}` : '—',
+          line.unitCost != null ? `${fmtMoney(line.unitCost, 4)}${line.sourceCost ? ' (GRN)' : ''}${line.costBasis ? ` (${line.costBasis})` : ''}` : '—',
+          fmtMoney(line.valueChange),
+          ...(reportData.fifo ? [fmtMoney(line.stockValue)] : []),
         ]);
       }
 
@@ -625,6 +531,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
           8: { halign: 'right' },
           9: { halign: 'right' },
           10: { halign: 'right' },
+          11: { halign: 'right' },
         },
         margin: { left: margin, right: margin },
       });
@@ -632,8 +539,8 @@ html, body { margin: 0; padding: 0; background: #fff; }
       finalize({
         filename: `stock_ledger_${(reportData.productSku || 'all').replace(/\s+/g, '_')}_${Date.now()}.pdf`,
       });
-    } catch (err: any) {
-      toast.error(err?.message || 'PDF export failed');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'PDF export failed');
     } finally {
       setExporting(null);
     }
@@ -641,8 +548,8 @@ html, body { margin: 0; padding: 0; background: #fff; }
 
   const filterItemFromRow = (productId: string) => {
     if (!productId) return;
+    setPage(1);
     syncProductUrl(productId);
-    setRunKey((k) => k + 1);
   };
 
   return (
@@ -654,7 +561,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
             Stock Ledger
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Every stock movement with voucher type, in/out qty, running balance and valuation.
+            Posted inventory movements by item and warehouse.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -667,7 +574,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
           <button
             type="button"
             onClick={() => void handlePrint()}
-            disabled={!!exporting || loading}
+            disabled={!!exporting || loading || !result}
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium disabled:opacity-60"
           >
             {exporting === 'print' ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />}
@@ -676,7 +583,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
           <button
             type="button"
             onClick={() => void handlePdf()}
-            disabled={!!exporting || loading}
+            disabled={!!exporting || loading || !result}
             className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#014582] px-3 text-sm font-medium text-white hover:bg-[#01366a] disabled:opacity-60"
           >
             {exporting === 'pdf' ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
@@ -689,8 +596,9 @@ html, body { margin: 0; padding: 0; background: #fff; }
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-500">From Date</label>
+            <label htmlFor="ledger-from" className="mb-1 block text-xs font-semibold text-slate-500">From Posting Date (UTC)</label>
             <input
+              id="ledger-from"
               type="date"
               value={draftFrom}
               onChange={(e) => setDraftFrom(e.target.value)}
@@ -698,8 +606,9 @@ html, body { margin: 0; padding: 0; background: #fff; }
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-500">To Date</label>
+            <label htmlFor="ledger-to" className="mb-1 block text-xs font-semibold text-slate-500">To Posting Date (UTC)</label>
             <input
+              id="ledger-to"
               type="date"
               value={draftTo}
               onChange={(e) => setDraftTo(e.target.value)}
@@ -707,13 +616,14 @@ html, body { margin: 0; padding: 0; background: #fff; }
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-500">Warehouse</label>
+            <label htmlFor="ledger-warehouse" className="mb-1 block text-xs font-semibold text-slate-500">Warehouse</label>
             <select
+              id="ledger-warehouse"
               value={draftWarehouse}
               onChange={(e) => setDraftWarehouse(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
             >
-              <option value="">All Warehouses</option>
+              <option value="">{locationIdForApi ? `Current warehouse (${warehouseName(locationIdForApi, locations)})` : 'All Warehouses'}</option>
               {locations.map((loc) => (
                 <option key={loc.id} value={loc.id}>
                   {loc.name}
@@ -772,8 +682,9 @@ html, body { margin: 0; padding: 0; background: #fff; }
             )}
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-500">Voucher #</label>
+            <label htmlFor="ledger-voucher" className="mb-1 block text-xs font-semibold text-slate-500">Voucher No.</label>
             <input
+              id="ledger-voucher"
               value={draftVoucher}
               onChange={(e) => setDraftVoucher(e.target.value)}
               placeholder="GRN / DN / SE…"
@@ -782,9 +693,20 @@ html, body { margin: 0; padding: 0; background: #fff; }
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label className="text-xs font-semibold text-slate-600" htmlFor="ledger-costing">Costing</label>
+          <select
+            id="ledger-costing"
+            value={draftCosting}
+            onChange={(e) => setDraftCosting(e.target.value === 'fifo' ? 'fifo' : 'posted')}
+            className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm"
+          >
+            <option value="posted">{liveFifo ? 'Posted FIFO costs' : 'Recorded and GRN source costs'}</option>
+            <option value="fifo" disabled={!selectedProduct || liveFifo}>FIFO costing preview</option>
+          </select>
           <button
             type="button"
             onClick={runReport}
+            disabled={!!exporting || hydratingProduct}
             className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#014582] px-4 text-sm font-semibold text-white hover:bg-[#01366a]"
           >
             <RefreshCw className="size-4" />
@@ -792,8 +714,8 @@ html, body { margin: 0; padding: 0; background: #fff; }
           </button>
           <button
             type="button"
-            onClick={() => void loadLedger()}
-            disabled={loading}
+            onClick={() => setRunKey((key) => key + 1)}
+            disabled={loading || !!exporting}
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium disabled:opacity-60"
           >
             <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
@@ -807,28 +729,46 @@ html, body { margin: 0; padding: 0; background: #fff; }
         </div>
       </div>
 
-      {/* Summary strip */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {[
-          { label: 'In Qty', value: fmtQty(ledger.totalIn) },
-          { label: 'Out Qty', value: fmtQty(ledger.totalOut) },
-          {
-            label: singleProduct ? 'Opening Qty' : 'Entries',
-            value: singleProduct ? fmtQty(ledger.openingBalance || 0) : String(ledger.lines.length),
-          },
-          {
-            label: singleProduct ? 'Balance Qty' : 'Net Qty',
-            value: singleProduct
-              ? fmtQty(ledger.closingBalance || 0)
-              : fmtQty(ledger.totalIn - ledger.totalOut),
-          },
-        ].map((c) => (
-          <div key={c.label} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{c.label}</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{c.value}</p>
-          </div>
-        ))}
-      </div>
+      {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      {!loading && ledger ? (
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {(singleProduct ? [
+            { label: 'Period Opening Qty', value: `${fmtQty(ledger.openingBalance ?? 0)} ${result?.product?.stockUnitName || ''}` },
+            { label: 'Receipt Qty', value: fmtQty(ledger.totalIn ?? 0) },
+            { label: 'Issue Qty', value: fmtQty(ledger.totalOut ?? 0) },
+            { label: 'Period Closing Qty', value: `${fmtQty(ledger.closingBalance ?? 0)} ${result?.product?.stockUnitName || ''}` },
+            ...(fifo ? [
+              { label: 'FIFO Opening Value', value: fmtMoney(ledger.openingValue) },
+              { label: 'FIFO Closing Value', value: fmtMoney(ledger.closingValue) },
+            ] : []),
+          ] : [{ label: 'Matching Entries', value: String(totalEntries) }]).map((card) => (
+            <div key={card.label} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+              <p className="text-xs font-medium text-slate-500">{card.label}</p>
+              <p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{card.value}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {ledger?.inferredOpening && (
+        <p className="text-sm text-slate-600">
+          Opening quantity includes stock from the earliest saved warehouse balance.
+        </p>
+      )}
+      {ledger?.reconciliation && (
+        <p className={ledger.reconciliation.difference ? 'text-sm text-amber-800' : 'text-sm text-slate-600'}>
+          Current on-hand {fmtQty(ledger.reconciliation.onHand)} {result?.product?.stockUnitName}
+          {' · '}Difference from ledger {fmtQty(ledger.reconciliation.difference)} {result?.product?.stockUnitName}
+        </p>
+      )}
+      {voucherNo && singleProduct ? (
+        <p className="text-xs text-slate-500">Voucher filter applies to rows. Summary figures cover the full period and warehouse scope.</p>
+      ) : null}
+      {fifo ? (
+        <p className="text-sm text-slate-600">
+          {liveFifo ? 'Posted FIFO values include linked valuation adjustments.' : 'FIFO preview estimates issue costs and remaining inventory from recorded movements.'}
+          {ledger?.incompleteCost ? ' Some values are unavailable because the cost history is incomplete.' : ''}
+        </p>
+      ) : null}
 
       {/* Results table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white" aria-busy={loading}>
@@ -841,46 +781,47 @@ html, body { margin: 0; padding: 0; background: #fff; }
             <table className="w-full min-w-[1100px] text-sm">
               <thead className="bg-slate-50 text-left text-xs font-medium uppercase text-slate-500">
                 <tr>
-                  <th className="whitespace-nowrap px-3 py-3">Date</th>
-                  <th className="whitespace-nowrap px-3 py-3">Item</th>
+                  <th className="whitespace-nowrap px-3 py-3">Posting Date (UTC)</th>
+                  <th className="whitespace-nowrap px-3 py-3">Item Code</th>
                   <th className="whitespace-nowrap px-3 py-3">Item Name</th>
                   <th className="whitespace-nowrap px-3 py-3">Warehouse</th>
                   <th className="whitespace-nowrap px-3 py-3">Voucher Type</th>
-                  <th className="whitespace-nowrap px-3 py-3">Voucher #</th>
-                  <th className="whitespace-nowrap px-3 py-3 text-right">In Qty</th>
-                  <th className="whitespace-nowrap px-3 py-3 text-right">Out Qty</th>
-                  <th className="whitespace-nowrap px-3 py-3 text-right">Balance Qty</th>
-                  <th className="whitespace-nowrap px-3 py-3 text-right">Valuation Rate</th>
-                  <th className="whitespace-nowrap px-3 py-3 text-right">Balance Value</th>
+                  <th className="whitespace-nowrap px-3 py-3">Voucher No.</th>
+                  <th className="whitespace-nowrap px-3 py-3 text-right">Receipt Qty</th>
+                  <th className="whitespace-nowrap px-3 py-3 text-right">Issue Qty</th>
+                  <th className="whitespace-nowrap px-3 py-3 text-right">Warehouse Balance Qty</th>
+                  <th className="whitespace-nowrap px-3 py-3 text-right">Unit Cost</th>
+                  <th className="whitespace-nowrap px-3 py-3 text-right">Value Change</th>
+                  {fifo && <th className="whitespace-nowrap px-3 py-3 text-right">FIFO Balance Value</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {singleProduct && ledgerPage === 1 && ledger.openingBalance != null ? (
+                {page === 1 && ledger?.openingBalance != null ? (
                   <tr className="bg-slate-50/80">
                     <td className="px-3 py-2.5 text-slate-400">—</td>
                     <td className="px-3 py-2.5 text-slate-400">—</td>
                     <td className="px-3 py-2.5 font-semibold text-slate-700" colSpan={4}>
-                      Opening Balance
+                      Period Opening Balance · {locationLabel}
                     </td>
                     <td className="px-3 py-2.5 text-right text-slate-400">—</td>
                     <td className="px-3 py-2.5 text-right text-slate-400">—</td>
                     <td className="px-3 py-2.5 text-right font-bold tabular-nums">
-                      {fmtQty(ledger.openingBalance)}
+                      {fmtQty(ledger.openingBalance)} {result?.product?.stockUnitName}
                     </td>
                     <td className="px-3 py-2.5 text-right text-slate-400">—</td>
                     <td className="px-3 py-2.5 text-right text-slate-400">—</td>
+                    {fifo && <td className="px-3 py-2.5 text-right">{fmtMoney(ledger.openingValue)}</td>}
                   </tr>
                 ) : null}
-                {ledger.lines.length === 0 ? (
+                {ledgerPageLines.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="px-4 py-12 text-center text-slate-400">
-                      No stock ledger entries for these filters. Adjust dates / item / warehouse and click{' '}
-                      <strong>Run</strong>.
+                    <td colSpan={fifo ? 12 : 11} className="px-4 py-12 text-center text-slate-400">
+                      {error ? 'Stock Ledger unavailable.' : 'No posted movements match these filters.'}
                     </td>
                   </tr>
                 ) : (
-                  ledgerPageLines.map((line, idx) => (
-                    <tr key={`${line.date}-${line.reference}-${idx}`} className="hover:bg-slate-50/80">
+                  ledgerPageLines.map((line) => (
+                    <tr key={line.id} className="hover:bg-slate-50/80">
                       <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">
                         {dateTimeLabel(line.date)}
                       </td>
@@ -920,6 +861,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
                         <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                           {line.voucherType || '—'}
                         </span>
+                        {line.sourceDocumentMissing && <span className="ml-2 text-xs text-amber-800">Source document missing</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
                         {line.documentHref && line.reference ? (
@@ -941,14 +883,17 @@ html, body { margin: 0; padding: 0; background: #fff; }
                         {line.qtyOut ? fmtQty(line.qtyOut) : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">
-                        {line.balance != null ? fmtQty(line.balance) : '—'}
+                        {line.balance != null ? `${fmtQty(line.balance)} ${line.uom || ''}` : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
-                        {fmtMoney(line.unitCost)}
+                        {fmtMoney(line.unitCost, 4)}
+                        {line.costBasis && <span className="block text-xs text-slate-500">{line.costBasis}</span>}
+                        {line.sourceCost && <span className="ml-1 text-xs text-slate-500" title="Cost recovered from the confirmed receiving document">GRN</span>}
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
-                        {fmtMoney(line.stockValue)}
+                        {fmtMoney(line.valueChange)}
                       </td>
+                      {fifo && <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">{fmtMoney(line.stockValue)}</td>}
                     </tr>
                   ))
                 )}
@@ -960,9 +905,9 @@ html, body { margin: 0; padding: 0; background: #fff; }
 
       {!loading && !hydratingProduct && (
         <ReportPagination
-          page={ledgerPage}
+          page={page}
           pageSize={pageSize}
-          total={ledger.lines.length}
+          total={totalEntries}
           noun="entries"
           onPageChange={setPage}
           onPageSizeChange={(size) => {
@@ -973,7 +918,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
       )}
 
       <div className="fixed left-[-10000px] top-0" aria-hidden>
-        <StockLedgerReport ref={reportRef} data={reportData} branding={branding} />
+        {printData && <StockLedgerReport ref={reportRef} data={printData} branding={branding} />}
       </div>
     </div>
   );

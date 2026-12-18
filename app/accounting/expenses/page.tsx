@@ -2,7 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useCurrency } from '../../../lib/currency-context';
 import Link from 'next/link';
 import {
@@ -68,12 +69,13 @@ interface ExpenseItem {
 
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 
-export default function ExpensesPage() {
+function ExpensesPageInner() {
+  const routedSearch = useSearchParams().get('search') || '';
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(routedSearch);
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 10,
@@ -219,9 +221,9 @@ export default function ExpensesPage() {
 
   useEffect(() => {
     fetchDropdownData();
-    fetchExpenses({ page: 1 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
-  }, []);
+    fetchExpenses({ page: 1, search: routedSearch || undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount / routed search only
+  }, [routedSearch]);
 
   // ─── Search ──────────────────────────────────────────────────
 
@@ -1562,4 +1564,12 @@ function ExpenseDetailModal({
     </div>
   );
 }
-export { ExpensesPage };
+export function ExpensesPage() {
+  return (
+    <Suspense fallback={null}>
+      <ExpensesPageInner />
+    </Suspense>
+  );
+}
+
+export default ExpensesPage;

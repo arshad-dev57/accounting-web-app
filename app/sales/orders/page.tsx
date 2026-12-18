@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Plus, Search, RefreshCw, ShoppingCart, Package, User,
   Truck, DollarSign, Clock, X, ChevronDown,
@@ -44,8 +44,6 @@ import {
   type ResolvedSellPrice,
 } from '@/lib/trading-service';
 import toast from 'react-hot-toast';
-import CreateDeliveryFromSOModal from '../../components/sales/CreateDeliveryFromSOModal';
-import CreateInvoiceFromSOModal from '../../components/sales/CreateInvoiceFromSOModal';
 import SalesOrderActionsMenu, {
   canCreateDelivery,
   canCreateInvoice,
@@ -474,6 +472,7 @@ function CustomerPickerModal({
 // MAIN PAGE
 // ─────────────────────────────────────────────────────────────────────────────
 function SalesOrdersPageInner() {
+  const router = useRouter();
   const routedSearch = useSearchParams().get('search') || '';
   const { symbol, formatAmount } = useCurrency();
   const locationCtx = useLocationOptional();
@@ -483,8 +482,6 @@ function SalesOrdersPageInner() {
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
-  const [createDeliveryOrder, setCreateDeliveryOrder] = useState<Order | null>(null);
-  const [createInvoiceOrder, setCreateInvoiceOrder] = useState<Order | null>(null);
 
   const [currentPage, setCurrentPage] = useState(1);
   const pageLimit = 10;
@@ -637,14 +634,22 @@ function SalesOrdersPageInner() {
         setEditingOrder(order);
         setShowCreateForm(true);
         break;
-      case 'createDelivery':
+      case 'createDelivery': {
         setShowDetailModal(false);
-        setCreateDeliveryOrder(order);
+        const orderId = order._id || order.id || '';
+        router.push(
+          `/sales/deliveries/create?orderId=${encodeURIComponent(orderId)}&order=${encodeURIComponent(order.orderNumber || '')}`
+        );
         break;
-      case 'createInvoice':
+      }
+      case 'createInvoice': {
         setShowDetailModal(false);
-        setCreateInvoiceOrder(order);
+        const orderId = order._id || order.id || '';
+        router.push(
+          `/sales/invoices/create?source=order&orderId=${encodeURIComponent(orderId)}&order=${encodeURIComponent(order.orderNumber || '')}`
+        );
         break;
+      }
       case 'cancel':
         void handleCancelOrder(order._id || order.id || '');
         break;
@@ -877,18 +882,12 @@ function SalesOrdersPageInner() {
           }
           onCreateDelivery={
             canCreateDelivery(selectedOrder)
-              ? (order) => {
-                  setShowDetailModal(false);
-                  setCreateDeliveryOrder(order);
-                }
+              ? (order) => handleOrderAction('createDelivery', order)
               : undefined
           }
           onCreateInvoice={
             canCreateInvoice(selectedOrder)
-              ? (order) => {
-                  setShowDetailModal(false);
-                  setCreateInvoiceOrder(order);
-                }
+              ? (order) => handleOrderAction('createInvoice', order)
               : undefined
           }
           onReport={() => {
@@ -898,28 +897,6 @@ function SalesOrdersPageInner() {
           onPrint={() => handlePrintOrder(selectedOrder)}
           onDownloadPDF={() => handleDownloadOrderPDF(selectedOrder)}
           actionLoading={actionLoading}
-        />
-      )}
-
-      {createDeliveryOrder && (
-        <CreateDeliveryFromSOModal
-          order={createDeliveryOrder}
-          locationId={
-            createDeliveryOrder.locationId ||
-            (!locationCtx?.isAllLocations ? locationCtx?.locationIdForApi : null)
-          }
-          onClose={() => setCreateDeliveryOrder(null)}
-          onCreated={() => fetchOrders()}
-          formatCurrency={formatAmount}
-        />
-      )}
-
-      {createInvoiceOrder && (
-        <CreateInvoiceFromSOModal
-          order={createInvoiceOrder}
-          onClose={() => setCreateInvoiceOrder(null)}
-          onCreated={() => fetchOrders()}
-          formatCurrency={formatAmount}
         />
       )}
 

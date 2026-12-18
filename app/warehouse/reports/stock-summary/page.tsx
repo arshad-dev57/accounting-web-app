@@ -18,18 +18,23 @@ function balanceOf(product: Product) {
   const onHand = product.currentStock ?? 0;
   const reserved = product.reservedStock ?? 0;
   const available = product.availableStock ?? Math.max(0, onHand - reserved);
-  const unitCost = product.averageCost != null && product.averageCost > 0
+  const defaultCost = product.averageCost != null && product.averageCost > 0
     ? product.averageCost
     : product.costPrice ?? 0;
-  return { onHand, reserved, available, unitCost, value: onHand * unitCost };
+  const value = product.fifoStockValue ?? onHand * defaultCost;
+  return {
+    onHand, reserved, available, value,
+    unitCost: product.fifoStockValue == null ? defaultCost : (onHand ? value / onHand : 0),
+    currency: product.fifoStockValue == null ? product.currencyCode : product.stockValueCurrency,
+  };
 }
 
 function exportPage(products: Product[], warehouse: string) {
   const rows = [
     ['Warehouse', 'Item', 'SKU', 'Item group', 'Base unit', 'On hand', 'Reserved', 'Available', 'Unit cost', 'Stock value', 'Currency'],
     ...products.map((product) => {
-      const { onHand, reserved, available, unitCost, value } = balanceOf(product);
-      return [warehouse, product.name, product.sku, product.categoryName || '', product.stockUnitName || '', onHand, reserved, available, unitCost, value, product.currencyCode || ''];
+      const { onHand, reserved, available, unitCost, value, currency } = balanceOf(product);
+      return [warehouse, product.name, product.sku, product.categoryName || '', product.stockUnitName || '', onHand, reserved, available, unitCost, value, currency || ''];
     }),
   ];
   const csv = rows.map((row) => row.map((cell) => {
@@ -63,6 +68,7 @@ function StockBalanceReport({ locationId, warehouse }: { locationId: string; war
       stockStatus: status === 'all' ? undefined : status,
       locationId: locationId || undefined,
       sortBy: 'sku',
+      stockValuation: 'current',
       sortOrder: 'asc',
       page,
       limit: PAGE_SIZE,
@@ -149,7 +155,7 @@ function StockBalanceReport({ locationId, warehouse }: { locationId: string; war
               <tbody className="divide-y divide-slate-100">
                 {products.map((product) => {
                   const id = product.id || product._id;
-                  const { onHand, reserved, available, unitCost, value } = balanceOf(product);
+                  const { onHand, reserved, available, unitCost, value, currency } = balanceOf(product);
                   return (
                     <tr key={id || product.sku} className="hover:bg-slate-50">
                       <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">
@@ -161,8 +167,8 @@ function StockBalanceReport({ locationId, warehouse }: { locationId: string; war
                       {[onHand, reserved, available].map((amount, index) => (
                         <td key={index} className="px-4 py-3 text-right tabular-nums">{quantity.format(amount)}</td>
                       ))}
-                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{product.currencyCode} {quantity.format(unitCost)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{product.currencyCode} {quantity.format(value)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{currency} {quantity.format(unitCost)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{currency} {quantity.format(value)}</td>
                       {canOpenLedger && <td className="px-4 py-3">{id && <Link href={`/warehouse/stock-ledger?productId=${encodeURIComponent(id)}`} className="text-[#014582] hover:underline" aria-label={`Stock ledger for ${product.name}`}>Ledger</Link>}</td>}
                     </tr>
                   );

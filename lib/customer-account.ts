@@ -85,6 +85,20 @@ export type CustomerAccountCreditNote = {
   reason: string;
 };
 
+export type CustomerAccountIncome = {
+  id: string;
+  incomeNumber: string;
+  date: string;
+  incomeType: string;
+  description: string;
+  reference?: string | null;
+  status: string;
+  paymentMethod?: string | null;
+  amount: number;
+  accountCode?: string | null;
+  accountName?: string | null;
+};
+
 export type CustomerAccountLedgerLine = {
   date: string;
   documentNumber: string;
@@ -120,6 +134,8 @@ export type CustomerAccountSummary = {
   undeliveredOrders: number;
   deliveriesCount: number;
   openDeliveries: number;
+  incomeCount?: number;
+  incomeValue?: number;
 };
 
 export type CustomerAccountData = {
@@ -167,6 +183,7 @@ export type CustomerAccountData = {
   invoices: CustomerAccountInvoice[];
   payments: CustomerAccountPayment[];
   creditNotes: CustomerAccountCreditNote[];
+  incomes: CustomerAccountIncome[];
   ledger: CustomerAccountLedgerLine[];
   monthly: Array<{ month: string; invoiced: number; received: number; orders: number }>;
   topProducts: Array<{

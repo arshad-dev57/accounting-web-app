@@ -28,6 +28,7 @@ export type StockMovementLike = {
 
 const OUT_MOVEMENT_TYPES = new Set([
   'SALES_DELIVERY',
+  'SALES_INVOICE_ISSUE',
   'TRANSFER_OUT',
   'WRITE_OFF',
   'PURCHASE_RETURN',
@@ -42,6 +43,7 @@ const IN_MOVEMENT_TYPES = new Set([
   'OPENING_ADJUSTMENT',
   'PURCHASE_RECEIPT',
   'SALES_RETURN',
+  'SALES_INVOICE_REVERSAL',
   'TRANSFER_IN',
   'PRODUCTION_RECEIPT',
   'STOCK_RECEIPT',
@@ -60,9 +62,12 @@ export function movementTypeLabel(m: StockMovementLike): string {
     PURCHASE_RETURN: 'Purchase Return',
     PURCHASE_RECEIPT_REVERSAL: 'Purchase Reversal',
     SALES_DELIVERY: 'Sales Delivery',
+    SALES_INVOICE_ISSUE: 'Sales Invoice Issue',
+    SALES_INVOICE_REVERSAL: 'Sales Invoice Reversal',
     SALES_RETURN: 'Sales Return',
     TRANSFER_OUT: 'Transfer Out',
     TRANSFER_IN: 'Transfer In',
+    TRANSFER_CANCEL: 'Transfer Reversal',
     STOCK_ADJUSTMENT: 'Stock Adjustment',
     PRODUCTION_RECEIPT: 'Production Receipt',
     PRODUCTION_CONSUMPTION: 'Production Issue',
@@ -74,11 +79,20 @@ export function movementTypeLabel(m: StockMovementLike): string {
   if (mt && map[mt]) return map[mt];
 
   const t = String(m.type || '').toLowerCase();
-  if (t === 'stock_in' || t.includes('receiving') || t.includes('goods')) return 'Purchase Receipt';
-  if (t === 'stock_out' || t === 'delivery') return 'Sales Delivery';
+  const reason = m.reason?.toLowerCase() || '';
+  if (reason.includes('opening')) return 'Opening Balance';
+  if (t === 'transfer_in') return 'Transfer In';
+  if (t === 'transfer_out') return 'Transfer Out';
+  if (t === 'transfer_cancel') return 'Transfer Reversal';
+  if (t.includes('receiving') || t.includes('goods') || reason.startsWith('purchase invoice')) return 'Purchase Receipt';
+  if (t === 'delivery') return 'Sales Delivery';
+  if (reason.startsWith('sales invoice #')) return 'Sales Invoice Issue';
+  if (reason.startsWith('reversal of sales invoice')) return 'Sales Invoice Reversal';
+  if (t === 'purchase return') return 'Purchase Return';
+  if (t === 'return') return 'Sales Return';
+  if (reason.startsWith('reversal of purchase invoice')) return 'Purchase Reversal';
   if (t.includes('transfer')) return 'Warehouse Transfer';
   if (t.includes('write')) return 'Write-Off';
-  if (m.reason?.toLowerCase().includes('opening')) return 'Opening Balance';
   return m.type === 'stock_in' ? 'Stock In' : m.type === 'stock_out' ? 'Stock Out' : 'Movement';
 }
 
@@ -91,7 +105,7 @@ export function movementDirection(m: StockMovementLike): 'in' | 'out' {
   if (t === 'stock_in' || t.includes('receiving') || t.includes('goods') || t.includes('return in')) {
     return 'in';
   }
-  if (t === 'stock_out' || t === 'delivery' || t.includes('write')) return 'out';
+  if (['stock_out', 'delivery', 'transfer_out', 'purchase return', 'out'].includes(t) || t.includes('write')) return 'out';
 
   const qty = Number(m.quantity || 0);
   if (qty < 0) return 'out';
@@ -113,7 +127,7 @@ export function movementParticulars(m: StockMovementLike): string {
     m.customerName ? `Customer: ${m.customerName}` : '',
     m.reason && m.reason !== movementTypeLabel(m) ? m.reason : '',
     m.notes,
-  ].filter(Boolean);
+  ].filter((value): value is string => Boolean(value));
   // Deduplicate consecutive same labels
   const seen = new Set<string>();
   const unique = bits.filter((b) => {

@@ -25,6 +25,10 @@ export function partyDocumentHref(
     path = side === 'customer' ? '/sales/sales-payment' : '/purchases/payments';
   } else if (type.includes('order')) {
     path = side === 'customer' ? '/sales/orders' : '/purchases/purchaseorder';
+  } else if (type.includes('expense')) {
+    path = '/accounting/expenses';
+  } else if (type.includes('income')) {
+    path = '/accounting/income';
   }
   if (!path) return null;
   return `${path}?search=${encodeURIComponent(number)}`;
