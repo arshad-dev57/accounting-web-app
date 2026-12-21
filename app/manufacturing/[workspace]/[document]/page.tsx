@@ -7,8 +7,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { useMfgPaneReady } from '@/lib/mfg-pane';
-import { Layers, Plus } from 'lucide-react';
+import { Layers, Plus, Printer } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { HRActionButton, HRCard, HRPage, HRStatusBadge, HRTable, HRTableCell, HRTableRow, HRToolbar } from '@/hr/ui';
+import { bomPrintSpec } from '@/lib/pdf-manufacturing-document';
+import { PDFService } from '@/lib/pdf-service';
 import { HrFilterBar } from '@/hr/components/hr-filter-bar';
 import {
   mfgWorkspaceService,
@@ -84,6 +87,7 @@ export default function MfgDocumentListPage({
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [department, setDepartment] = useState('');
+  const [printingId, setPrintingId] = useState('');
 
   useMfgPaneReady(paneKey, !loading && (Boolean(descriptor) || Boolean(error)));
 
@@ -151,11 +155,28 @@ export default function MfgDocumentListPage({
   }
 
   const columns = descriptor.columns.length ? descriptor.columns : ['id'];
-  const columnLabels = columns.map(
-    (column) =>
-      descriptor.fields.find((field) => field.n === column)?.l ||
-      column.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-  );
+  const canPrint = resource === 'bom';
+  const columnLabels = [
+    ...columns.map(
+      (column) =>
+        descriptor.fields.find((field) => field.n === column)?.l ||
+        column.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    ),
+    ...(canPrint ? ['Print'] : []),
+  ];
+
+  const printBom = async (id: string) => {
+    if (!id) return;
+    setPrintingId(id);
+    try {
+      const detail = await mfgWorkspaceService.detail('bom', id);
+      await PDFService.printManufacturingPdf(bomPrintSpec(detail.row));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not print');
+    } finally {
+      setPrintingId('');
+    }
+  };
 
   return (
     <HRPage>
@@ -222,6 +243,20 @@ export default function MfgDocumentListPage({
                     )}
                   </HRTableCell>
                 ))}
+                {canPrint && (
+                  <HRTableCell>
+                    <button
+                      type="button"
+                      title="Print"
+                      disabled={printingId === String(row.id)}
+                      onClick={() => void printBom(String(row.id))}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[12px] font-medium text-[#0289f7] hover:bg-[#F0F4F8] disabled:opacity-50"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      {printingId === String(row.id) ? 'Printing…' : 'Print'}
+                    </button>
+                  </HRTableCell>
+                )}
               </HRTableRow>
             ))}
           </HRTable>

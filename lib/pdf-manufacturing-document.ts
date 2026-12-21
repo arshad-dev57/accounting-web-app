@@ -43,7 +43,7 @@ function filled(pairs: Array<[string, string] | undefined | false | ''>) {
   return pairs.filter((pair): pair is [string, string] => Boolean(pair && pair[1]));
 }
 
-const QTY_HEADINGS = /qty|quantity|produced|completed|required|transferred|consumed|minutes|count|planned|actual|forecast|time|material|operating|overhead|scrap|^total$|cost \/ unit/i;
+const QTY_HEADINGS = /qty|quantity|produced|completed|required|transferred|consumed|minutes|count|planned|actual|forecast|time|material|operating|overhead|scrap|^total$|cost \/ unit|rate|amount|damage|cost/i;
 
 function columnStyles(columns: string[]) {
   return Object.fromEntries(
@@ -285,6 +285,165 @@ export function jobCardPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
     notes: text(row.notes),
     totalLabel: 'Qty To Manufacture',
     totalValue: qtyText(planned, unit),
+    showSignature: false,
+    blocks,
+  };
+}
+
+function moneyText(value: unknown) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '0.00';
+  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function jsonRows(value: unknown) {
+  return Array.isArray(value) ? value : [];
+}
+
+export function bomPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
+  const item = text(row.productName) || labelOf(row, 'productId');
+  const unit = text(row.uom) || 'Nos';
+  const quantity = row.quantity;
+  const components = jsonRows(row.components);
+  const operations = jsonRows(row.operations);
+  const secondaryItems = jsonRows(row.secondaryItems);
+  const materialRows = components.map((line, index) => {
+    const material = line as Record<string, unknown>;
+    const lineUnit = text(material.unitOfMeasure) || unit;
+    const damage = material.expectedDamagePerUnit ?? material.expectedDamageQty ?? 0;
+    const total = material.totalIssuePerUnit ?? material.quantity;
+    return [
+      String(index + 1),
+      text(material.componentName) || labelOf(material, 'componentId') || readable(material.componentId) || 'Material',
+      qtyText(material.quantity, lineUnit),
+      Number(damage) ? qtyText(damage, lineUnit) : '—',
+      qtyText(total, lineUnit),
+      moneyText(material.rate),
+      moneyText(material.estimatedCost ?? Number(material.quantity || 0) * Number(material.rate || 0)),
+    ];
+  });
+  const operationRows = operations.map((line, index) => {
+    const op = line as Record<string, unknown>;
+    return [
+      String(op.sequenceId || index + 1),
+      text(op.operation) || 'Operation',
+      labelOf(op, 'workstation') || readable(op.workstation) || '—',
+      durationText(op.timeInMins) || qtyText(op.timeInMins) || '—',
+    ];
+  });
+  const secondaryRows = secondaryItems.map((line, index) => {
+    const itemRow = line as Record<string, unknown>;
+    return [
+      String(index + 1),
+      labelOf(itemRow, 'itemCode') || readable(itemRow.itemCode) || text(itemRow.itemName) || 'Item',
+      qtyText(itemRow.qty),
+      moneyText(itemRow.rate),
+      moneyText(itemRow.amount),
+    ];
+  });
+  const totalCost = row.totalEstimatedCost ?? (Number(row.rawMaterialCost || 0) + Number(row.operatingCost || 0) + Number(row.secondaryItemsCost || 0));
+  const blocks: CommercialBlock[] = [
+    {
+      kind: 'refs',
+      rows: [
+        ['BOM No', text(row.bomNumber) || '—', 'Date', postedOn(row.effectiveFrom || row.createdAt) || '—'],
+        ['Status', text(row.status) || '—', 'Version', text(row.version) || '—'],
+      ],
+    },
+    {
+      kind: 'pair',
+      leftTitle: 'Item to Manufacture',
+      left: [
+        ['Item', item || '—'],
+        ['Quantity', qtyText(quantity, unit) || '—'],
+        ['Routing', labelOf(row, 'routingId') || '—'],
+        ['Default BOM', row.isDefault ? 'Yes' : 'No'],
+      ],
+      rightTitle: 'Costing',
+      right: [
+        ['Raw material', moneyText(row.rawMaterialCost)],
+        ['Operating', moneyText(row.operatingCost)],
+        ['Secondary', moneyText(row.secondaryItemsCost)],
+        ['Total cost', moneyText(totalCost)],
+      ],
+    },
+    {
+      kind: 'table',
+      title: 'Components',
+      columns: ['No', 'Item', 'Qty', 'Damage', 'Total', 'Rate', 'Amount'],
+      rows: materialRows,
+    },
+    ...(operationRows.length
+      ? [{
+          kind: 'table' as const,
+          title: 'Operations',
+          columns: ['Seq', 'Operation', 'Workstation', 'Time'],
+          rows: operationRows,
+        }]
+      : []),
+    ...(secondaryRows.length
+      ? [{
+          kind: 'table' as const,
+          title: 'Secondary Items',
+          columns: ['No', 'Item', 'Qty', 'Rate', 'Amount'],
+          rows: secondaryRows,
+        }]
+      : []),
+    ...(filled([
+      ['Source warehouse', labelOf(row, 'defaultSourceWarehouse')],
+      ['Target warehouse', labelOf(row, 'defaultTargetWarehouse')],
+      ['Inspection', text(row.qualityInspectionTemplate)],
+    ]).length
+      ? [{
+          kind: 'split' as const,
+          leftTitle: 'Warehouses',
+          left: [
+            `Source: ${labelOf(row, 'defaultSourceWarehouse') || '—'}`,
+            `Target: ${labelOf(row, 'defaultTargetWarehouse') || '—'}`,
+          ],
+          rightTitle: 'Quality',
+          right: [
+            row.inspectionRequired ? 'Inspection required' : 'No inspection required',
+            text(row.qualityInspectionTemplate) ? `Template: ${text(row.qualityInspectionTemplate)}` : 'Template: —',
+          ],
+        }]
+      : []),
+    ...(text(row.notes || row.description)
+      ? [{
+          kind: 'table' as const,
+          title: 'Notes',
+          columns: ['Notes'],
+          rows: [[text(row.notes || row.description)]],
+        }]
+      : []),
+    {
+      kind: 'signatures',
+      labels: ['Prepared by', 'Checked by', 'Approved by'],
+      notes: [postedOn(row.effectiveFrom || row.createdAt), '', ''],
+    },
+  ];
+  return {
+    title: 'Bill of Materials',
+    numberLabel: 'BOM No',
+    number: text(row.bomNumber),
+    date: (row.effectiveFrom || row.createdAt) as string,
+    status: text(row.status),
+    partyLabel: 'Item to Manufacture',
+    partyName: item || 'Item',
+    partyDetails: qtyText(quantity, unit),
+    links: filled([['Routing', labelOf(row, 'routingId')]]),
+    metadata: filled([
+      ['Version', text(row.version)],
+      ['Default', row.isDefault ? 'Yes' : 'No'],
+      ['Source warehouse', labelOf(row, 'defaultSourceWarehouse')],
+      ['Target warehouse', labelOf(row, 'defaultTargetWarehouse')],
+      ['Status', text(row.status)],
+    ]),
+    columns: ['No', 'Item', 'Qty', 'Damage', 'Total', 'Rate', 'Amount'],
+    rows: materialRows,
+    notes: text(row.notes || row.description),
+    totalLabel: 'Total Cost',
+    totalValue: moneyText(totalCost),
     showSignature: false,
     blocks,
   };

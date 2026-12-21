@@ -181,7 +181,7 @@ export async function generateCommercialReportLayout(
           styles: boxed,
           showHead: 'firstPage',
           columnStyles: Object.fromEntries(block.columns.flatMap((heading, index) =>
-            /qty|time|no\./i.test(heading) ? [[index, { halign: 'right' as const }]] : [])),
+            /qty|time|no\.|rate|amount|damage|total|cost/i.test(heading) ? [[index, { halign: 'right' as const }]] : [])),
         }, 5);
       } else if (block.kind === 'split') {
         const pad = Math.max(0, block.left.length - block.right.length);

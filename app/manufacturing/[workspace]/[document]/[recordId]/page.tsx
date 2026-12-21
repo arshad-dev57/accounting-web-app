@@ -11,7 +11,7 @@ import toast from 'react-hot-toast';
 import { HRActionButton, HRCard, HRPage, HRStatusBadge, HRWorkflowNotice } from '@/hr/ui';
 import { HrDocumentFields, errorsByField, useFetchFrom, useFormValues } from '@/hr/components/hr-document-form';
 import { DocWorkspaceProvider } from '@/lib/doc-workspace-context';
-import { jobCardPrintSpec, workOrderPrintSpec } from '@/lib/pdf-manufacturing-document';
+import { bomPrintSpec, jobCardPrintSpec, workOrderPrintSpec } from '@/lib/pdf-manufacturing-document';
 import { MfgWorkOrderMaterials } from '../../../_components/MfgWorkOrderMaterials';
 import { PDFService } from '@/lib/pdf-service';
 import { isRequired, isVisible } from '@/lib/hr-field-conditions';
@@ -403,7 +403,9 @@ function MfgDocumentFormInner() {
       ? workOrderPrintSpec(row)
       : resource === 'job-card'
         ? jobCardPrintSpec(row)
-        : null;
+        : resource === 'bom'
+          ? bomPrintSpec(row)
+          : null;
     if (!spec) return;
     setSaving(true);
     try {
@@ -468,7 +470,7 @@ function MfgDocumentFormInner() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!isNew && (resource === 'work-order' || resource === 'job-card') && (
+          {!isNew && (resource === 'work-order' || resource === 'job-card' || resource === 'bom') && (
             <HRActionButton
               variant="secondary"
               icon={Printer}
