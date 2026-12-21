@@ -341,7 +341,7 @@ export function bomPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
       moneyText(itemRow.amount),
     ];
   });
-  const totalCost = row.totalEstimatedCost ?? (Number(row.rawMaterialCost || 0) + Number(row.operatingCost || 0) + Number(row.secondaryItemsCost || 0));
+  const totalCost = row.totalEstimatedCost ?? Math.max(0, Number(row.rawMaterialCost || 0) + Number(row.operatingCost || 0) - Number(row.secondaryItemsCost || 0));
   const blocks: CommercialBlock[] = [
     {
       kind: 'refs',

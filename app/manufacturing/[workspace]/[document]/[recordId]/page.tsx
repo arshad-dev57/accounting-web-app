@@ -535,7 +535,11 @@ function MfgDocumentFormInner() {
           detail={
             resource === 'work-order'
               ? 'This work order is locked for editing. Use Start, Issue Materials, or Complete to continue, or Cancel to stop it.'
-              : 'This document is locked. Cancel it first if you need to make changes.'
+              : String(row?.status) === 'Obsolete'
+                ? `This ${descriptor.doctype} is obsolete and cannot be edited.`
+                : actions.some((action) => action.key === 'cancel' && action.available !== false && action.allowed !== false)
+                  ? 'This document is locked. Cancel it first if you need to make changes.'
+                  : 'This document is locked.'
           }
         />
       )}
@@ -547,7 +551,7 @@ function MfgDocumentFormInner() {
         </p>
       ) : null}
 
-      <HRCard title={isNew ? `${descriptor.doctype} details` : `${descriptor.doctype} — ${String(row?.id || '').slice(-8)}`}>
+      <HRCard title={isNew ? `${descriptor.doctype} details` : title}>
         <HrDocumentFields
           descriptor={descriptor as import('@/lib/hr-workspace-service').HrDescriptor}
           values={values}
