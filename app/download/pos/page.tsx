@@ -15,8 +15,9 @@ import {
 } from 'lucide-react';
 import AuthSplitLayout from '../../../components/AuthSplitLayout';
 import {
-  getDesktopDownloadPageModel,
+  getDesktopDownloadPageModelFromRelease,
   type DesktopDownloadCard,
+  type LatestDesktopReleaseClient,
 } from '../../../lib/desktop-app-download';
 
 function WindowsIcon({ className }: { className?: string }) {
@@ -69,8 +70,6 @@ function DownloadCard({
       {ready ? (
         <a
           href={card.url!}
-          target="_blank"
-          rel="noopener noreferrer"
           className="inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-[#014582] text-white font-semibold text-sm hover:bg-[#013566] transition-colors"
         >
           <Download className="w-5 h-5" />
@@ -80,9 +79,8 @@ function DownloadCard({
         <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-950">
           <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
           <p>
-            Installer not published yet for this platform. Publish a GitHub Release for this version or set the
-            matching <code className="text-xs bg-amber-100/80 px-1 rounded">NEXT_PUBLIC_DESKTOP_DOWNLOAD_*</code> URL
-            in Vercel.
+            Installer not published yet for this platform. Push accounting-desktop to main so GitHub Actions can
+            publish a release.
           </p>
         </div>
       )}
@@ -92,12 +90,33 @@ function DownloadCard({
 
 export default function PosDesktopDownloadPage() {
   const [mounted, setMounted] = useState(false);
+  const [release, setRelease] = useState<LatestDesktopReleaseClient | null>(null);
 
   useEffect(() => {
     setMounted(true);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/download/pos-release', { cache: 'no-store' });
+        const data = await res.json().catch(() => null);
+        if (cancelled || !data?.success) return;
+        setRelease({
+          version: String(data.version || ''),
+          tag: String(data.tag || ''),
+          mac: data.mac || null,
+          macIntel: data.macIntel || null,
+          win: data.win || null,
+        });
+      } catch {
+        /* fall back to latest download hrefs */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const model = useMemo(() => getDesktopDownloadPageModel(), [mounted]);
+  const model = useMemo(() => getDesktopDownloadPageModelFromRelease(release), [mounted, release]);
   const anyReady = model.cards.some((c) => c.url);
   const versionLabel = model.version ? `v${model.version.replace(/^v/i, '')}` : null;
 
@@ -122,7 +141,7 @@ export default function PosDesktopDownloadPage() {
             {versionLabel ? (
               <p className="text-sm text-gray-500 mt-0.5">Current release {versionLabel}</p>
             ) : (
-              <p className="text-sm text-amber-700 mt-0.5">Version not configured — set NEXT_PUBLIC_POS_DESKTOP_VERSION</p>
+              <p className="text-sm text-gray-500 mt-0.5">Latest GitHub Release</p>
             )}
           </div>
         </div>
@@ -131,11 +150,8 @@ export default function PosDesktopDownloadPage() {
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 flex gap-2">
             <AlertCircle className="w-5 h-5 flex-shrink-0" />
             <p>
-              No download links are configured. After you publish a GitHub Release, set{' '}
-              <code className="text-xs bg-white/80 px-1 rounded">NEXT_PUBLIC_POS_DESKTOP_GITHUB_REPO</code> and{' '}
-              <code className="text-xs bg-white/80 px-1 rounded">NEXT_PUBLIC_POS_DESKTOP_VERSION</code> in Vercel, or
-              set per-platform <code className="text-xs bg-white/80 px-1 rounded">NEXT_PUBLIC_DESKTOP_DOWNLOAD_*</code>{' '}
-              URLs.
+              No POS desktop release is available yet. Push accounting-desktop to main; GitHub Actions will publish
+              the latest build here automatically.
             </p>
           </div>
         )}
@@ -170,8 +186,8 @@ export default function PosDesktopDownloadPage() {
           {anyReady && (
             <p className="flex items-start gap-2 text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2">
               <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-              Links point to external release files (GitHub Releases or your CDN) — installers are not bundled in this
-              Vercel deployment.
+              These buttons always download the latest GitHub Release from accounting-desktop. Installers are not
+              bundled in this Vercel deployment.
             </p>
           )}
         </section>

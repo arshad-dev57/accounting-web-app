@@ -1,11 +1,14 @@
 /**
  * Desktop POS installer URLs for web download buttons.
  *
- * Recommended production setup (installers on GitHub Releases, not in git/Vercel):
- *   NEXT_PUBLIC_POS_DESKTOP_VERSION=1.0.0
+ * Production: ERP reads the latest GitHub Release from accounting-desktop.
+ * Download buttons should use posDesktopLatestHref() so a new desktop push
+ * shows up without pinning a version in Vercel.
+ *
+ * Optional:
  *   NEXT_PUBLIC_POS_DESKTOP_GITHUB_REPO=owner/accounting-desktop
  *
- * Optional overrides (full URL each):
+ * Fallback overrides (full URL each) when GitHub latest is unavailable:
  *   NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL  — fallback / any OS
  *   NEXT_PUBLIC_DESKTOP_DOWNLOAD_MAC  — Apple Silicon .dmg
  *   NEXT_PUBLIC_DESKTOP_DOWNLOAD_MAC_INTEL — Intel Mac .dmg
@@ -32,6 +35,25 @@ export type DesktopDownloadPageModel = {
   cards: DesktopDownloadCard[];
   recommendedId: DesktopDownloadCard['id'] | null;
 };
+
+export type LatestDesktopReleaseClient = {
+  version: string;
+  tag: string;
+  mac: string | null;
+  macIntel: string | null;
+  win: string | null;
+};
+
+/** Same-origin redirect to the latest GitHub Release installer. */
+export function posDesktopLatestHref(platform: DesktopDownloadCard['id'] | 'other' = 'mac'): string {
+  const q = platform === 'win' ? 'win' : platform === 'macIntel' ? 'macIntel' : 'mac';
+  return `/api/download/pos?platform=${q}`;
+}
+
+export function latestHrefForOsHint(hint: DesktopOsHint): string {
+  if (hint === 'win') return posDesktopLatestHref('win');
+  return posDesktopLatestHref('mac');
+}
 
 function trimEnv(v?: string): string | null {
   const s = String(v || '').trim();
@@ -89,26 +111,63 @@ export function detectDesktopOsHint(): DesktopOsHint {
   return 'other';
 }
 
-/** @deprecated Prefer getDesktopDownloadPageModel() on the download page. */
+/** @deprecated Prefer latestHrefForOsHint() — POS always serves GitHub latest. */
 export function getDesktopDownloadUrl(): string | null {
-  const model = getDesktopDownloadPageModel();
   const hint = typeof window !== 'undefined' ? detectDesktopOsHint() : 'other';
-  const pick =
-    hint === 'win'
-      ? model.cards.find((c) => c.id === 'win')
-      : hint === 'mac'
-        ? model.cards.find((c) => c.id === 'mac') || model.cards.find((c) => c.id === 'macIntel')
-        : null;
-  if (pick?.url) return pick.url;
-  const fallback =
-    trimEnv(process.env.NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL) ||
-    trimEnv(process.env.NEXT_DESKTOP_DOWNLOAD_URL);
-  return fallback || model.cards.find((c) => c.url)?.url || null;
+  return latestHrefForOsHint(hint);
 }
 
 export function hasDesktopDownload(): boolean {
-  const model = getDesktopDownloadPageModel();
-  return model.cards.some((c) => Boolean(c.url));
+  return true;
+}
+
+export function getDesktopDownloadPageModelFromRelease(
+  release: LatestDesktopReleaseClient | null
+): DesktopDownloadPageModel {
+  const fallback = getDesktopDownloadPageModel();
+  if (!release) {
+    return {
+      ...fallback,
+      cards: fallback.cards.map((card) => ({
+        ...card,
+        url: posDesktopLatestHref(card.id),
+      })),
+    };
+  }
+
+  const version = release.version || fallback.version;
+  const cards: DesktopDownloadCard[] = [
+    {
+      id: 'mac',
+      title: 'macOS (Apple Silicon)',
+      subtitle: 'M1, M2, M3, and newer Macs',
+      fileLabel: version ? `Bisonstechs POS ${version} — .dmg (arm64)` : 'macOS .dmg (arm64)',
+      url: release.mac ? posDesktopLatestHref('mac') : fallback.cards.find((c) => c.id === 'mac')?.url || posDesktopLatestHref('mac'),
+    },
+    {
+      id: 'macIntel',
+      title: 'macOS (Intel)',
+      subtitle: 'Older Intel-based Macs',
+      fileLabel: version ? `Bisonstechs POS ${version} — .dmg (x64)` : 'macOS .dmg (x64)',
+      url: release.macIntel
+        ? posDesktopLatestHref('macIntel')
+        : fallback.cards.find((c) => c.id === 'macIntel')?.url || posDesktopLatestHref('macIntel'),
+    },
+    {
+      id: 'win',
+      title: 'Windows',
+      subtitle: 'Windows 10 / 11 (64-bit)',
+      fileLabel: version ? `Bisonstechs POS ${version} — .exe (x64)` : 'Windows .exe (x64)',
+      url: release.win ? posDesktopLatestHref('win') : fallback.cards.find((c) => c.id === 'win')?.url || posDesktopLatestHref('win'),
+    },
+  ];
+
+  const hint = detectDesktopOsHint();
+  let recommendedId: DesktopDownloadCard['id'] | null = null;
+  if (hint === 'win') recommendedId = 'win';
+  if (hint === 'mac') recommendedId = 'mac';
+
+  return { version, cards, recommendedId };
 }
 
 export function getDesktopDownloadPageModel(): DesktopDownloadPageModel {
