@@ -80,7 +80,37 @@ export function workOrderPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
     notes: text(row.notes || row.description),
     totalLabel: 'Qty To Manufacture',
     totalValue: String(planned),
+    blocks: materialRequirementBlocks(row),
   };
+}
+
+function materialRequirementBlocks(row: Record<string, unknown>): CommercialBlock[] | undefined {
+  const materials = Array.isArray(row.materialRequirements)
+    ? row.materialRequirements
+    : Array.isArray((row.completionReport as { materials?: unknown[] } | undefined)?.materials)
+      ? ((row.completionReport as { materials: unknown[] }).materials)
+      : [];
+  if (!materials.length) return undefined;
+  return [
+    {
+      kind: 'table',
+      title: 'Material requirement and damage',
+      columns: ['Component', 'UOM', 'Planned normal', 'Expected damage', 'Total req.', 'Actual normal', 'Actual damage', 'Variance'],
+      rows: materials.map((line) => {
+        const material = line as Record<string, unknown>;
+        return [
+          text(material.productName) || 'Material',
+          text(material.unit),
+          qtyText(material.plannedNormal),
+          qtyText(material.expectedDamage),
+          qtyText(material.totalRequirement),
+          material.usageRecorded ? qtyText(material.actualNormal) : '—',
+          material.usageRecorded ? qtyText(material.actualDamage) : '—',
+          material.damageVariance == null ? '—' : qtyText(material.damageVariance),
+        ];
+      }),
+    },
+  ];
 }
 
 function readable(value: unknown) {
@@ -167,8 +197,12 @@ export function jobCardPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
       String(index + 1),
       text(material.itemName) || readable(material.itemCode) || 'Material',
       readable(material.specification) || readable(material.description) || '—',
+      qtyText(material.normalQty ?? material.requiredQty, lineUnit),
+      qtyText(material.expectedDamageQty, lineUnit),
       qtyText(material.requiredQty, lineUnit),
       qtyText(material.transferredQty, lineUnit),
+      material.usageRecorded ? qtyText(material.consumedQty, lineUnit) : '—',
+      material.usageRecorded ? qtyText(material.damagedQty, lineUnit) : '—',
     ];
   });
   const workOrder = labelOf(row, 'productionOrderId');
@@ -204,7 +238,7 @@ export function jobCardPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
     {
       kind: 'table',
       title: 'Materials for this operation',
-      columns: ['No', 'Material / Item', 'Specification', 'Planned Qty', 'Issued Qty'],
+      columns: ['No', 'Material / Item', 'Specification', 'Normal', 'Expected damage', 'Total req.', 'Issued', 'Actual normal', 'Actual damage'],
       rows: materialRows,
     },
     {
@@ -246,7 +280,7 @@ export function jobCardPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
     partyDetails: '',
     links: [],
     metadata: [],
-    columns: ['No', 'Material / Item', 'Specification', 'Planned Qty', 'Issued Qty'],
+    columns: ['No', 'Material / Item', 'Specification', 'Normal', 'Expected damage', 'Total req.', 'Issued', 'Actual normal', 'Actual damage'],
     rows: materialRows,
     notes: text(row.notes),
     totalLabel: 'Qty To Manufacture',

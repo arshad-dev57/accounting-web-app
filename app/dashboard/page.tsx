@@ -125,7 +125,7 @@ const modules: ModuleItem[] = [
   },
   {
     title: 'Manufacturing',
-    href: '/manufacturing/dashboard',
+    href: '/manufacturing/manufacturing/dashboard',
     Icon: ManufacturingAppIcon,
     detail: 'BOMs, production orders, work centers, MRP and shop-floor control in one place.',
     permModule: 'manufacturing',

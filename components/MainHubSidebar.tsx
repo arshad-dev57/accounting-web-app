@@ -43,7 +43,7 @@ export function MainHubSidebar({ activePath = '/dashboard' }: { activePath?: str
   const companyCtx = useCompanyOptional();
   const manufacturingPath = isTextileWeavingCompany(companyCtx?.activeCompany)
     ? '/manufacturing/weaving'
-    : '/manufacturing/dashboard';
+    : '/manufacturing/manufacturing/dashboard';
   const cached = readCachedSubscription();
   const [posOnly, setPosOnly] = useState(() =>
     isPosOnlyTier(

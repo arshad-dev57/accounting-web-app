@@ -238,7 +238,7 @@ export function ProcessGuide() {
                 New Production Order
               </a>
               <a
-                href="/manufacturing/dashboard"
+                href="/manufacturing/manufacturing/dashboard"
                 className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition-all border border-white/20 flex items-center gap-2"
               >
                 <Gauge className="w-4 h-4" />

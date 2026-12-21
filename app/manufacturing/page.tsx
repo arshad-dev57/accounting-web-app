@@ -13,7 +13,7 @@ export default function ManufacturingIndexPage() {
     if (isTextileWeavingCompany(companyCtx?.activeCompany)) {
       router.replace('/manufacturing/weaving');
     } else {
-      router.replace('/manufacturing/manufacturing');
+      router.replace('/manufacturing/manufacturing/dashboard');
     }
   }, [companyCtx?.loading, companyCtx?.activeCompany, router]);
 

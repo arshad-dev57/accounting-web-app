@@ -24,7 +24,7 @@ export function TextileWeavingGate({
   useEffect(() => {
     if (loading) return;
     if (!allowed) {
-      router.replace('/manufacturing/manufacturing');
+      router.replace('/manufacturing/manufacturing/dashboard');
     }
   }, [loading, allowed, router]);
 

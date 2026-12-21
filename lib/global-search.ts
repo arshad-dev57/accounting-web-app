@@ -60,7 +60,7 @@ export const SEARCH_GROUPS: Record<
   crm: { label: 'CRM & Leads', href: '/crm/dashboard' },
   purchases: { label: 'Purchases', href: '/purchases/dashboard' },
   warehouse: { label: 'Stock', href: '/warehouse/dashboard' },
-  manufacturing: { label: 'Manufacturing', href: '/manufacturing/manufacturing' },
+  manufacturing: { label: 'Manufacturing', href: '/manufacturing/manufacturing/dashboard' },
   import: { label: 'Import Management', href: '/import/dashboard' },
   export: { label: 'Export Management', href: '/export/dashboard' },
   trading: { label: 'Trading Management', href: '/trading/dashboard' },
@@ -264,6 +264,7 @@ export const GLOBAL_SEARCH_PAGES: GlobalSearchPage[] = [
   // ========================== Manufacturing workspace ==========================
   { path: '/manufacturing/manufacturing', label: 'Manufacturing Home', group: 'manufacturing', module: 'manufacturing', keywords: ['workspace', 'production home'] },
   { path: '/manufacturing/manufacturing/dashboard', label: 'Manufacturing Dashboard', group: 'manufacturing', module: 'manufacturing', keywords: ['production overview', 'charts'] },
+  { path: '/manufacturing/manufacturing/production-capacity', label: 'Production Capacity', group: 'manufacturing', module: 'manufacturing', keywords: ['capacity', 'how many can we make', 'raw material', 'bottleneck'] },
   { path: '/manufacturing/manufacturing/bom', label: 'Bill of Materials', group: 'manufacturing', module: 'manufacturing', keywords: ['bom', 'recipe', 'bill of materials'] },
   { path: '/manufacturing/manufacturing/work-order', label: 'Work Order', group: 'manufacturing', module: 'manufacturing', keywords: ['production order', 'wo', 'manufacturing order'] },
   { path: '/manufacturing/manufacturing/job-card', label: 'Job Card', group: 'manufacturing', module: 'manufacturing', keywords: ['shop floor', 'operation', 'time log'] },

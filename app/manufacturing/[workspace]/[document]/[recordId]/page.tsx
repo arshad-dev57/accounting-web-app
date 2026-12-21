@@ -12,6 +12,7 @@ import { HRActionButton, HRCard, HRPage, HRStatusBadge, HRWorkflowNotice } from 
 import { HrDocumentFields, errorsByField, useFetchFrom, useFormValues } from '@/hr/components/hr-document-form';
 import { DocWorkspaceProvider } from '@/lib/doc-workspace-context';
 import { jobCardPrintSpec, workOrderPrintSpec } from '@/lib/pdf-manufacturing-document';
+import { MfgWorkOrderMaterials } from '../../../_components/MfgWorkOrderMaterials';
 import { PDFService } from '@/lib/pdf-service';
 import { isRequired, isVisible } from '@/lib/hr-field-conditions';
 import {
@@ -562,6 +563,10 @@ function MfgDocumentFormInner() {
           }}
         />
       </HRCard>
+
+      {!isNew && resource === 'work-order' && row ? (
+        <MfgWorkOrderMaterials row={row} onSaved={() => void load()} />
+      ) : null}
 
       {!isNew ? (
         <MfgFormTimeline resource={resource} recordId={recordId} row={row} />

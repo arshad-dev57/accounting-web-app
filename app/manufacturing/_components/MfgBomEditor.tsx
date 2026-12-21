@@ -26,6 +26,8 @@ type BomLine = {
   quantity: number;
   unitOfMeasure: string;
   scrapPercentage: number;
+  expectedDamageMode: 'none' | 'qty' | 'percent';
+  expectedDamageQty: number;
   substituteMaterial: string;
   operationSequence: string;
   estimatedCost: number;
@@ -39,6 +41,8 @@ function emptyLine(): BomLine {
     quantity: 1,
     unitOfMeasure: 'pcs',
     scrapPercentage: 0,
+    expectedDamageMode: 'none',
+    expectedDamageQty: 0,
     substituteMaterial: '',
     operationSequence: '',
     estimatedCost: 0,
@@ -70,6 +74,8 @@ export function MfgBomEditor({ initial }: { initial?: any }) {
       quantity: Number(c.quantity || 1),
       unitOfMeasure: c.unitOfMeasure || c.unit || 'pcs',
       scrapPercentage: Number(c.scrapPercentage ?? c.scrapPct ?? 0),
+      expectedDamageMode: (c.expectedDamageMode || (Number(c.expectedDamageQty) > 0 ? 'qty' : Number(c.scrapPercentage ?? c.scrapPct) > 0 ? 'percent' : 'none')) as BomLine['expectedDamageMode'],
+      expectedDamageQty: Number(c.expectedDamageQty || 0),
       substituteMaterial: c.substituteMaterial || c.substituteName || '',
       operationSequence: c.operationSequence != null ? String(c.operationSequence) : '',
       estimatedCost: Number(c.estimatedCost || 0),
@@ -82,15 +88,33 @@ export function MfgBomEditor({ initial }: { initial?: any }) {
   };
 
   const materialCost = lines.reduce((s, l) => s + Number(l.estimatedCost || 0), 0);
-  const scrapCost = lines.reduce(
-    (s, l) => s + Number(l.estimatedCost || 0) * (Number(l.scrapPercentage || 0) / 100),
-    0
-  );
+  const scrapCost = lines.reduce((s, l) => {
+    if (l.expectedDamageMode === 'qty') {
+      const unitCost = Number(l.quantity) > 0 ? Number(l.estimatedCost || 0) / Number(l.quantity) : 0;
+      return s + unitCost * Number(l.expectedDamageQty || 0);
+    }
+    if (l.expectedDamageMode === 'percent') {
+      return s + Number(l.estimatedCost || 0) * (Number(l.scrapPercentage || 0) / 100);
+    }
+    return s;
+  }, 0);
 
   const save = async () => {
     if (!product[0]?.id) return toast.error('Select the finished product');
     const components = lines.filter((l) => l.componentId && Number(l.quantity) > 0);
     if (!components.length) return toast.error('Add at least one component');
+    for (const line of components) {
+      if (!String(line.unitOfMeasure || '').trim()) return toast.error(`${line.componentName || 'Component'}: unit of measure is required`);
+      if (Number(line.quantity) < 0 || Number(line.expectedDamageQty) < 0 || Number(line.scrapPercentage) < 0) {
+        return toast.error(`${line.componentName || 'Component'}: quantities cannot be negative`);
+      }
+      if (line.expectedDamageMode === 'qty' && Number(line.scrapPercentage) > 0) {
+        return toast.error(`${line.componentName}: enter expected damage as a quantity or a percentage, not both`);
+      }
+      if (line.expectedDamageMode === 'percent' && Number(line.expectedDamageQty) > 0) {
+        return toast.error(`${line.componentName}: enter expected damage as a quantity or a percentage, not both`);
+      }
+    }
     setSaving(true);
     try {
       const payload = {
@@ -106,7 +130,9 @@ export function MfgBomEditor({ initial }: { initial?: any }) {
           componentId: l.componentId,
           quantity: Number(l.quantity),
           unitOfMeasure: l.unitOfMeasure,
-          scrapPercentage: Number(l.scrapPercentage || 0),
+          scrapPercentage: l.expectedDamageMode === 'percent' ? Number(l.scrapPercentage || 0) : 0,
+          expectedDamageMode: l.expectedDamageMode,
+          expectedDamageQty: l.expectedDamageMode === 'qty' ? Number(l.expectedDamageQty || 0) : 0,
           substituteMaterial: l.substituteMaterial || undefined,
           operationSequence: l.operationSequence ? Number(l.operationSequence) : undefined,
           estimatedCost: Number(l.estimatedCost || 0),
@@ -180,7 +206,7 @@ export function MfgBomEditor({ initial }: { initial?: any }) {
             <div className="flex justify-between"><dt className="text-[#7A8FA6]">Expected scrap</dt><dd className="font-bold">{scrapCost.toLocaleString()}</dd></div>
             <div className="flex justify-between border-t border-[#DDE4EE] pt-3"><dt className="font-semibold">Estimated cost</dt><dd className="font-extrabold text-[#014582]">{(materialCost + scrapCost).toLocaleString()}</dd></div>
           </dl>
-          <p className="text-[11px] text-[#7A8FA6] mt-3">Cost uses component estimated cost × quantity, plus scrap %.</p>
+          <p className="text-[11px] text-[#7A8FA6] mt-3">Cost uses component estimated cost × quantity, plus expected damage.</p>
         </MfgCard>
       </div>
 
@@ -196,7 +222,7 @@ export function MfgBomEditor({ initial }: { initial?: any }) {
           <table className="w-full text-sm min-w-[980px]">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-[#7A8FA6]">
-                {['Item', 'Qty', 'UoM', 'Scrap %', 'Est. cost', 'Substitute', 'Op seq', ''].map((h) => (
+                {['Item', 'Qty', 'Normal / unit', 'Expected damage', 'Damage qty', 'Damage %', 'Expected / unit', 'Total / unit', 'UoM', 'Est. cost', 'Substitute', 'Op seq', ''].map((h) => (
                   <th key={h} className="px-2 py-2 border-b border-[#DDE4EE]">{h}</th>
                 ))}
               </tr>
@@ -221,11 +247,61 @@ export function MfgBomEditor({ initial }: { initial?: any }) {
                   <td className="px-2 py-2 w-24">
                     <MfgInput type="number" min={0} step="any" value={line.quantity} onChange={(e) => setLine(idx, { quantity: Number(e.target.value) })} />
                   </td>
-                  <td className="px-2 py-2 w-24">
-                    <MfgInput value={line.unitOfMeasure} onChange={(e) => setLine(idx, { unitOfMeasure: e.target.value })} />
+                  <td className="px-2 py-2 w-24 text-xs font-semibold">{Number(line.quantity || 0)}</td>
+                  <td className="px-2 py-2 w-32">
+                    <MfgSelect
+                      value={line.expectedDamageMode}
+                      onChange={(e) => {
+                        const mode = e.target.value as BomLine['expectedDamageMode'];
+                        setLine(idx, {
+                          expectedDamageMode: mode,
+                          expectedDamageQty: mode === 'qty' ? line.expectedDamageQty : 0,
+                          scrapPercentage: mode === 'percent' ? line.scrapPercentage : 0
+                        });
+                      }}
+                    >
+                      <option value="none">None</option>
+                      <option value="qty">Qty / unit</option>
+                      <option value="percent">Percent</option>
+                    </MfgSelect>
                   </td>
                   <td className="px-2 py-2 w-24">
-                    <MfgInput type="number" min={0} step="any" value={line.scrapPercentage} onChange={(e) => setLine(idx, { scrapPercentage: Number(e.target.value) })} />
+                    <MfgInput
+                      type="number"
+                      min={0}
+                      step="any"
+                      disabled={line.expectedDamageMode !== 'qty'}
+                      value={line.expectedDamageQty}
+                      onChange={(e) => setLine(idx, { expectedDamageQty: Number(e.target.value), expectedDamageMode: 'qty', scrapPercentage: 0 })}
+                    />
+                  </td>
+                  <td className="px-2 py-2 w-24">
+                    <MfgInput
+                      type="number"
+                      min={0}
+                      step="any"
+                      disabled={line.expectedDamageMode !== 'percent'}
+                      value={line.scrapPercentage}
+                      onChange={(e) => setLine(idx, { scrapPercentage: Number(e.target.value), expectedDamageMode: 'percent', expectedDamageQty: 0 })}
+                    />
+                  </td>
+                  <td className="px-2 py-2 w-24 text-xs font-semibold">
+                    {line.expectedDamageMode === 'qty'
+                      ? Number(line.expectedDamageQty || 0)
+                      : line.expectedDamageMode === 'percent'
+                        ? Number(line.quantity || 0) * (Number(line.scrapPercentage || 0) / 100)
+                        : 0}
+                  </td>
+                  <td className="px-2 py-2 w-24 text-xs font-semibold">
+                    {Number(line.quantity || 0) +
+                      (line.expectedDamageMode === 'qty'
+                        ? Number(line.expectedDamageQty || 0)
+                        : line.expectedDamageMode === 'percent'
+                          ? Number(line.quantity || 0) * (Number(line.scrapPercentage || 0) / 100)
+                          : 0)}
+                  </td>
+                  <td className="px-2 py-2 w-24">
+                    <MfgInput value={line.unitOfMeasure} onChange={(e) => setLine(idx, { unitOfMeasure: e.target.value })} />
                   </td>
                   <td className="px-2 py-2 w-28">
                     <MfgInput type="number" min={0} step="any" value={line.estimatedCost} onChange={(e) => setLine(idx, { estimatedCost: Number(e.target.value) })} />

@@ -50,7 +50,7 @@ interface TypeGroup {
   accountCount: number;
   totalBalance: number;
 }
-
+ 
 /** Canonical parent groups (match defaultChartOfAccountsService seed labels). */
 export const PARENT_ACCOUNTS_BY_TYPE: Record<string, string[]> = {
   Asset: ['Current Assets', 'Non-Current Assets'],

@@ -9,7 +9,23 @@ import MfgDocumentListPage from './[workspace]/[document]/page';
 import MfgReportPage from './[workspace]/report/[report]/page';
 import ShopFloorPage from './[workspace]/shop-floor/page';
 
-const SKIP_DOCUMENTS = new Set(['shop-floor', 'bom-comparison-tool', 'weaving', 'guide']);
+const SKIP_DOCUMENTS = new Set(['shop-floor', 'bom-comparison-tool', 'production-capacity', 'weaving', 'guide']);
+const RESERVED_SEGMENTS = new Set([
+  'dashboard',
+  'weaving',
+  'guide',
+  'settings',
+  'production',
+  'master',
+  'planning',
+  'materials',
+  'quality',
+  'maintenance',
+  'subcontracting',
+  'costing',
+  'reports',
+  'textile'
+]);
 
 type Pane =
   | { path: string; kind: 'home'; workspace: string }
@@ -22,6 +38,7 @@ function parsePane(pathname: string): Pane | null {
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] !== 'manufacturing' || parts.length < 2) return null;
   const workspace = parts[1];
+  if (RESERVED_SEGMENTS.has(workspace)) return null;
   if (parts.length === 2) return { path: pathname, kind: 'home', workspace };
   if (parts.length === 3 && parts[2] === 'dashboard') return { path: pathname, kind: 'dashboard', workspace };
   if (parts.length === 3 && parts[2] === 'shop-floor') return { path: pathname, kind: 'shop-floor', workspace };

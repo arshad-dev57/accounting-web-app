@@ -11,7 +11,7 @@ const MODULES: Record<string, { label: string; href: string }> = {
   sales: { label: 'Sales', href: '/sales/dashboard' },
   purchases: { label: 'Purchases', href: '/purchases/dashboard' },
   warehouse: { label: 'Inventory', href: '/warehouse/dashboard' },
-  manufacturing: { label: 'Manufacturing', href: '/manufacturing/dashboard' },
+  manufacturing: { label: 'Manufacturing', href: '/manufacturing/manufacturing/dashboard' },
   import: { label: 'Import Management', href: '/import/dashboard' },
   export: { label: 'Export Management', href: '/export/dashboard' },
   trading: { label: 'Trading Management', href: '/trading/dashboard' },
