@@ -72,28 +72,55 @@ function fromAssets(tag: string, assets: GithubAsset[]): LatestDesktopRelease {
   };
 }
 
+type GithubRelease = {
+  tag_name?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  assets?: GithubAsset[];
+};
+
+function fillMissingPlatforms(
+  latest: LatestDesktopRelease,
+  older: LatestDesktopRelease[]
+): LatestDesktopRelease {
+  const filled = { ...latest };
+  for (const release of older) {
+    if (!filled.win && release.win) filled.win = release.win;
+    if (!filled.mac && release.mac) filled.mac = release.mac;
+    if (!filled.macIntel && release.macIntel) filled.macIntel = release.macIntel;
+    if (filled.win && filled.mac && filled.macIntel) break;
+  }
+  return filled;
+}
+
 export async function fetchLatestDesktopRelease(): Promise<LatestDesktopRelease | null> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.data;
 
   const repo = getPosDesktopGithubRepo();
-  const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+  const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=15`, {
     headers: githubHeaders(),
     cache: 'no-store',
   });
 
   if (!res.ok) {
-    console.error('[desktop-release] GitHub latest failed', res.status, await res.text().catch(() => ''));
+    console.error('[desktop-release] GitHub releases failed', res.status, await res.text().catch(() => ''));
     return cache?.data || null;
   }
 
-  const json = (await res.json()) as {
-    tag_name?: string;
-    assets?: GithubAsset[];
-  };
-  const tag = String(json.tag_name || '').trim();
-  if (!tag) return cache?.data || null;
+  const json = (await res.json()) as GithubRelease[];
+  const releases = (Array.isArray(json) ? json : [])
+    .filter((release) => !release.draft && !release.prerelease)
+    .map((release) => {
+      const tag = String(release.tag_name || '').trim();
+      if (!tag) return null;
+      return fromAssets(tag, Array.isArray(release.assets) ? release.assets : []);
+    })
+    .filter((release): release is LatestDesktopRelease => Boolean(release));
 
-  const data = fromAssets(tag, Array.isArray(json.assets) ? json.assets : []);
+  const latest = releases[0];
+  if (!latest) return cache?.data || null;
+
+  const data = fillMissingPlatforms(latest, releases.slice(1));
   cache = { at: Date.now(), data };
   return data;
 }
