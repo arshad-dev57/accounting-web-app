@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { customerService, Customer } from '../../api/customer/route';
 import { CustomerFormModal } from '@/components/customers/CustomerFormModal';
+import { OpticalProfileSummary } from '@/components/customers/OpticalCustomerFields';
+import { isOpticalPosMode, opticalSummary } from '@/lib/optical-profile';
 
 function CustomerListView({
   customers,
@@ -125,7 +127,7 @@ function CustomerListView({
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
               type="text"
-              placeholder="Search customers..."
+              placeholder={isOpticalPosMode() ? 'Search name, phone, or prescription...' : 'Search customers...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none"
@@ -191,11 +193,18 @@ function CustomerListView({
                 </tr>
               ) : (
                 customers.map((customer) => (
-                  <tr key={customer._id || customer.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                  <tr
+                    key={customer._id || customer.id}
+                    className="border-b border-gray-50 hover:bg-gray-50 transition-colors cursor-pointer"
+                    onClick={() => onView(customer)}
+                  >
                     <td className="px-6 py-3">
                       <div>
                         <p className="font-medium text-gray-800">{customer.name}</p>
                         <p className="text-xs text-gray-400">{customer.customerNumber}</p>
+                        {opticalSummary(customer.opticalProfile) ? (
+                          <p className="text-[11px] text-[#014582] mt-1">{opticalSummary(customer.opticalProfile)}</p>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-6 py-3">
@@ -235,7 +244,7 @@ function CustomerListView({
                       </span>
                     </td>
                     <td className="px-6 py-3">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => onView(customer)}
                           className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
@@ -455,6 +464,13 @@ function CustomerDetailView({
               )}
             </div>
 
+            {(isOpticalPosMode() || customer.opticalProfile) && (
+              <div className="col-span-2">
+                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Optical details</h4>
+                <OpticalProfileSummary profile={customer.opticalProfile} embedded />
+              </div>
+            )}
+
             {/* Tags */}
             {customer.tags && customer.tags.length > 0 && (
               <div className="col-span-2">
@@ -564,7 +580,7 @@ export default function CustomersPage() {
     const custId = customer._id || customer.id;
     if (custId) {
       const base = pathname?.startsWith('/sales') ? '/sales/customers/' : '/warehouse/customers/';
-      router.push(base + custId);
+      router.push(isOpticalPosMode() ? `${base}${custId}/details` : `${base}${custId}`);
     }
   };
 

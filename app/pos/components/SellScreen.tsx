@@ -164,8 +164,13 @@ interface Product {
   salesUnitName?: string;
   salesConversionFactor?: number;
   allowFractionalQty?: boolean;
+  trackInventory?: boolean;
+  itemType?: string;
 }
 function sellableQty(p: Product | CartItem) {
+  if (p.trackInventory === false || String(p.itemType || '').toUpperCase() === 'MENU_ITEM') {
+    return 999999;
+  }
   return maxSellableSalesQty(p as any);
 }
 function qtyStep(p: { allowFractionalQty?: boolean; unitName?: string; salesUnitName?: string; stockUnitName?: string }) {

@@ -167,6 +167,8 @@ export type MfgReportResult = {
     department: string | null;
   };
   total: number;
+  limit?: number;
+  offset?: number;
   rows: Record<string, unknown>[];
 };
 export type MfgRow = Record<string, unknown> & { id: string; status?: string };

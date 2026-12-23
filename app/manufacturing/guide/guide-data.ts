@@ -504,7 +504,7 @@ export const STEPS: GuideStep[] = [
     module: 'Costing',
     inventory: 'NO STOCK EFFECT',
     icon: 'Calculator',
-    purpose: 'Show the production cost: material cost (BOM), labor and machine cost (Routing/work orders), overhead (10% of labor) and any scrap cost, then a unit cost.',
+    purpose: 'Show planned BOM cost against actual consumed material, Job Card labour and machine cost, configured overhead, posted production costs, scrap credit, total and cost per good unit.',
     where: { screen: 'Manufacturing → Costing · Production Order → Costing', routes: ['/manufacturing/costing', '/manufacturing/production/orders'] },
     whatUserDoes: 'Open the costing screen for the order to review material, labor, machine, overhead, additional/scrap, total and unit cost.',
     statusBefore: '(during/after production)',

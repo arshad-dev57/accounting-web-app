@@ -27,7 +27,7 @@ import {
   latestHrefForOsHint,
 } from '../../lib/desktop-app-download';
 import { fetchPosSettings } from '../../lib/pos-settings-service';
-import { posModeLabel, type PosMode } from '../../lib/pos-roles';
+import { normalizePosMode, posModeLabel, type PosMode } from '../../lib/pos-roles';
 import PosModePicker from './components/PosModePicker';
 import {
   fetchSubscriptionCapacity,
@@ -111,7 +111,7 @@ export default function POSLandingPage() {
         if (!cancelled) {
           const fromUser = (user.company as { posMode?: string } | undefined)?.posMode
             || (user.posMode as string | undefined);
-          setPosMode(fromUser === 'restaurant' ? 'restaurant' : 'retail');
+          setPosMode(normalizePosMode(fromUser));
           setPosModeConfigured(Boolean(user.posModeConfigured));
         }
       } finally {
@@ -179,7 +179,7 @@ export default function POSLandingPage() {
 
             {!posModeConfigured && !isAdmin && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-sm text-amber-900">
-                Your administrator must choose a POS type (Retail or Restaurant) on this page before staff can use the desktop app.
+                Your administrator must choose a POS type (Retail, Restaurant, or Optical) on this page before staff can use the desktop app.
               </div>
             )}
 
@@ -226,6 +226,11 @@ export default function POSLandingPage() {
                           <>
                             Install the desktop app for kitchen and cashier. Waiters use the Order Pick mobile app.
                             Create <strong>waiter</strong>, <strong>kitchen</strong>, and <strong>cashier</strong> users under Users.
+                          </>
+                        ) : posMode === 'optical' ? (
+                          <>
+                            Optical checkout, customer prescriptions, frame and contact-lens details are in the Bisonstechs POS desktop app.
+                            Create <strong>cashier</strong> users under Users for register staff.
                           </>
                         ) : (
                           <>

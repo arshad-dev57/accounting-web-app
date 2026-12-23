@@ -78,10 +78,55 @@ export function workOrderPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
     columns: ['Item', 'Qty To Manufacture', 'Manufactured', 'Remaining'],
     rows: [[item, String(planned), String(produced), String(remaining)]],
     notes: text(row.notes || row.description),
-    totalLabel: 'Qty To Manufacture',
-    totalValue: String(planned),
-    blocks: materialRequirementBlocks(row),
+    totalLabel: Number((row.costing as { actualCost?: number } | undefined)?.actualCost || row.actualCost || 0)
+      ? 'Actual production cost'
+      : 'Qty To Manufacture',
+    totalValue: Number((row.costing as { actualCost?: number } | undefined)?.actualCost || row.actualCost || 0)
+      ? moneyText((row.costing as { actualCost?: number } | undefined)?.actualCost || row.actualCost)
+      : String(planned),
+    blocks: [...(materialRequirementBlocks(row) || []), ...costingPrintBlocks(row)],
   };
+}
+
+function costingPrintBlocks(row: Record<string, unknown>): CommercialBlock[] {
+  const costing = (row.costing || {}) as {
+    plannedCost?: number;
+    actualCost?: number;
+    unitCost?: number;
+    breakdown?: Array<Record<string, unknown>>;
+  };
+  const lines = Array.isArray(costing.breakdown) ? costing.breakdown : [];
+  if (!lines.length && !costing.actualCost && !row.actualCost) return [];
+  return [
+    {
+      kind: 'pair',
+      leftTitle: 'Planned vs actual',
+      left: [
+        ['Planned cost', moneyText(costing.plannedCost || row.plannedCost)],
+        ['Actual cost', moneyText(costing.actualCost || row.actualCost)],
+      ],
+      rightTitle: 'Finished goods',
+      right: [
+        ['Good quantity', String(row.producedQuantity || 0)],
+        ['Actual cost / unit', moneyText(costing.unitCost || row.unitCost)],
+      ],
+    },
+    {
+      kind: 'table',
+      title: 'Cost breakdown',
+      columns: ['Category', 'Planned', 'Actual', 'Variance', 'Qty/Hours', 'Rate', 'Formula', 'Source'],
+      rows: lines.map((line) => [
+        text(line.category),
+        moneyText(line.planned),
+        moneyText(line.actual),
+        moneyText(line.variance),
+        text(line.quantity),
+        moneyText(line.rate),
+        text(line.formula),
+        text(line.sourceDocument),
+      ]),
+    },
+  ];
 }
 
 function materialRequirementBlocks(row: Record<string, unknown>): CommercialBlock[] | undefined {
@@ -248,6 +293,19 @@ export function jobCardPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
       rows: timeLogRows(row),
     },
     {
+      kind: 'pair',
+      leftTitle: 'Actual operation cost',
+      left: [
+        ['Labour', moneyText((row.operationCosting as { labourCost?: number } | undefined)?.labourCost || row.labourCost)],
+        ['Labour formula', text((row.operationCosting as { formulaLabour?: string } | undefined)?.formulaLabour) || '—'],
+      ],
+      rightTitle: 'Machine',
+      right: [
+        ['Machine cost', moneyText((row.operationCosting as { machineCost?: number } | undefined)?.machineCost || row.machineCost)],
+        ['Machine formula', text((row.operationCosting as { formulaMachine?: string } | undefined)?.formulaMachine) || '—'],
+      ],
+    },
+    {
       kind: 'split',
       leftTitle: 'Quality',
       left: [
@@ -362,9 +420,12 @@ export function bomPrintSpec(row: Record<string, unknown>): MfgPrintSpec {
       rightTitle: 'Costing',
       right: [
         ['Raw material', moneyText(row.rawMaterialCost)],
+        ['Labour', moneyText(row.labourCost)],
+        ['Machine', moneyText(row.machineCost)],
+        ['Overhead', moneyText(row.overheadCost)],
         ['Operating', moneyText(row.operatingCost)],
         ['Secondary', moneyText(row.secondaryItemsCost)],
-        ['Total cost', moneyText(totalCost)],
+        ['Total planned cost', moneyText(totalCost)],
       ],
     },
     {

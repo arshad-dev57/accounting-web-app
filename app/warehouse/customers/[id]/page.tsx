@@ -33,6 +33,8 @@ import {
 import { apiClient } from '@/lib/api-client';
 import InstallmentAccountSummary from '@/components/installments/InstallmentAccountSummary';
 import { CustomerAccountReport } from '@/components/customers/CustomerAccountReport';
+import { OpticalProfileSummary } from '@/components/customers/OpticalCustomerFields';
+import { type OpticalProfile } from '@/lib/optical-profile';
 import { loadPdfBranding, type PdfBranding } from '@/lib/pdf-branding';
 import {
   addressText,
@@ -1425,6 +1427,16 @@ export default function CustomerDetailPage() {
 
       {tab === 'info' && (
         <div className="space-y-6">
+          {customer.opticalProfile ? (
+            <div className="flex justify-end">
+              <Link
+                href={`${customersHref}/${id}/details`}
+                className="text-xs font-semibold text-[#014582] hover:underline"
+              >
+                Open full optical details
+              </Link>
+            </div>
+          ) : null}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4 shadow-sm">
               <h3 className="text-sm font-bold text-gray-900 border-b pb-2 flex items-center gap-2">
@@ -1507,6 +1519,13 @@ export default function CustomerDetailPage() {
                 </div>
               </div>
             </div>
+
+            {customer.opticalProfile ? (
+              <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4 shadow-sm md:col-span-2">
+                <h3 className="text-sm font-bold text-gray-900 border-b pb-2">Optical prescription</h3>
+                <OpticalProfileSummary profile={customer.opticalProfile as OpticalProfile | null} showEmptyTables embedded />
+              </div>
+            ) : null}
 
             <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4 shadow-sm md:col-span-2">
               <h3 className="text-sm font-bold text-gray-900 border-b pb-2 flex items-center gap-2">

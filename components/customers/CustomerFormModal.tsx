@@ -13,6 +13,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { normalizeCustomer, type Customer } from '../../app/api/customer/route';
+import { OpticalCustomerFields } from './OpticalCustomerFields';
+import { isOpticalPosMode, normalizeOpticalProfile } from '@/lib/optical-profile';
 
 /** Same Add/Edit Customer form used on the Customers page. */
 export function CustomerFormModal({
@@ -39,6 +41,7 @@ export function CustomerFormModal({
     notes: '',
     tags: [],
     ...seeded,
+    opticalProfile: normalizeOpticalProfile(seeded?.opticalProfile),
     company: seeded?.company || seeded?.companyName || '',
     address: {
       street: '',
@@ -51,6 +54,7 @@ export function CustomerFormModal({
   });
 
   const [error, setError] = useState('');
+  const opticalMode = isOpticalPosMode() || Boolean(seeded?.opticalProfile);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +74,7 @@ export function CustomerFormModal({
 
   const modal = (
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl">
+      <div className={`bg-white rounded-2xl ${opticalMode ? 'max-w-4xl' : 'max-w-2xl'} w-full max-h-[90vh] overflow-hidden shadow-2xl`}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-[#014582]/10 rounded-lg">
@@ -267,6 +271,13 @@ export function CustomerFormModal({
                 <option value="Pending">Pending</option>
               </select>
             </div>
+
+            {opticalMode ? (
+              <OpticalCustomerFields
+                value={formData.opticalProfile}
+                onChange={(opticalProfile) => handleChange('opticalProfile', opticalProfile)}
+              />
+            ) : null}
 
             <div className="border-t border-gray-100 pt-4">
               <label className="block text-sm font-semibold text-gray-700 mb-1.5">Notes</label>

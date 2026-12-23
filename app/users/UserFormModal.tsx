@@ -227,7 +227,7 @@ export default function UserFormModal({ open, user, onClose, onSaved, onUpgradeR
                 {defaultPosOptions.find((r) => r.value === role)?.description}
               </p>
             ) : null}
-            {posMode === 'retail' && (
+            {posMode !== 'restaurant' && (
               <p className="mt-1 text-xs text-gray-400">
                 Restaurant roles (waiter, kitchen) appear after you set POS type to Restaurant on the POS page.
               </p>

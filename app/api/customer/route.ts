@@ -50,6 +50,7 @@ export interface Customer {
     marketingEmails?: boolean;
     smsNotifications?: boolean;
   };
+  opticalProfile?: import('@/lib/optical-profile').OpticalProfile | null;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;

@@ -13,6 +13,8 @@ import { HrDocumentFields, errorsByField, useFetchFrom, useFormValues } from '@/
 import { DocWorkspaceProvider } from '@/lib/doc-workspace-context';
 import { bomPrintSpec, jobCardPrintSpec, workOrderPrintSpec } from '@/lib/pdf-manufacturing-document';
 import { MfgWorkOrderMaterials } from '../../../_components/MfgWorkOrderMaterials';
+import { MfgWorkOrderCosting } from '../../../_components/MfgWorkOrderCosting';
+import { MfgJobCardCosting } from '../../../_components/MfgJobCardCosting';
 import { PDFService } from '@/lib/pdf-service';
 import { isRequired, isVisible } from '@/lib/hr-field-conditions';
 import {
@@ -333,27 +335,34 @@ function MfgDocumentFormInner() {
     return value ? String(value) : `${descriptor.doctype} ${String(row?.id || '').slice(-6)}`;
   }, [descriptor, isNew, row]);
 
+  const buildPayload = () => {
+    if (!descriptor) return {};
+    const payload: Record<string, unknown> = {};
+    for (const field of descriptor.fields) {
+      if (field.ro || String(field.t).startsWith('computed')) continue;
+      if (field.n === 'status' && descriptor.statuses) continue;
+      // a field the conditions hide is not sent, matching the write path
+      if (!isVisible(field, values)) continue;
+      if (values[field.n] === '' && !isRequired(field, values)) continue;
+      payload[field.n] = values[field.n];
+    }
+    return payload;
+  };
+
   const submit = async () => {
     if (!descriptor) return;
     setSaving(true);
     setFieldErrors({});
     try {
-      const payload: Record<string, unknown> = {};
-      for (const field of descriptor.fields) {
-        if (field.ro || String(field.t).startsWith('computed')) continue;
-        if (field.n === 'status' && descriptor.statuses) continue;
-        // a field the conditions hide is not sent, matching the write path
-        if (!isVisible(field, values)) continue;
-        if (values[field.n] === '' && !isRequired(field, values)) continue;
-        payload[field.n] = values[field.n];
-      }
+      const payload = buildPayload();
       if (isNew) {
         const created = await mfgWorkspaceService.create(resource, payload);
         toast.success(`${descriptor.doctype} created`);
         // Reopen the saved document so workflow buttons become visible.
         router.push(`/manufacturing/${workspaceSlug}/${resource}/${created.id}`);
       } else {
-        await mfgWorkspaceService.update(resource, recordId, payload);
+        const saved = await mfgWorkspaceService.update(resource, recordId, payload);
+        if (saved) setRow(saved);
         toast.success('Saved');
         await load();
       }
@@ -372,12 +381,24 @@ function MfgDocumentFormInner() {
   const runAction = async (key: string, label: string) => {
     if (!resource || isNew) return;
     setSaving(true);
+    setFieldErrors({});
     try {
+      // Persist workstation / overhead edits before Submit so costing is not
+      // recalculated from the last saved snapshot.
+      if (editable && descriptor && !descriptor.readOnly) {
+        const saved = await mfgWorkspaceService.update(resource, recordId, buildPayload());
+        if (saved) setRow(saved);
+      }
       await mfgWorkspaceService.runAction(resource, recordId, key, {});
       toast.success(`${label} applied`);
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Could not ${label.toLowerCase()}`);
+      if (err instanceof MfgApiError) {
+        setFieldErrors(errorsByField(err.errors));
+        toast.error(err.message);
+      } else {
+        toast.error(err instanceof Error ? err.message : `Could not ${label.toLowerCase()}`);
+      }
     } finally {
       setSaving(false);
     }
@@ -551,6 +572,16 @@ function MfgDocumentFormInner() {
         </p>
       ) : null}
 
+      {resource === 'bom' && Array.isArray(row?.plannedCostWarnings) && row.plannedCostWarnings.length ? (
+        <div className="mb-4">
+          <HRWorkflowNotice
+            tone="amber"
+            title="Planned cost is incomplete"
+            detail={(row.plannedCostWarnings as string[]).join(' ')}
+          />
+        </div>
+      ) : null}
+
       <HRCard title={isNew ? `${descriptor.doctype} details` : title}>
         <HrDocumentFields
           descriptor={descriptor as import('@/lib/hr-workspace-service').HrDescriptor}
@@ -572,6 +603,14 @@ function MfgDocumentFormInner() {
 
       {!isNew && resource === 'work-order' && row ? (
         <MfgWorkOrderMaterials row={row} onSaved={() => void load()} />
+      ) : null}
+
+      {!isNew && resource === 'work-order' && row ? (
+        <MfgWorkOrderCosting row={row} onSaved={() => void load()} />
+      ) : null}
+
+      {!isNew && resource === 'job-card' && row ? (
+        <MfgJobCardCosting row={row} />
       ) : null}
 
       {!isNew ? (

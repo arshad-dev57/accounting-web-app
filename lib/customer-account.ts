@@ -154,6 +154,7 @@ export type CustomerAccountData = {
     shippingAddress?: Record<string, unknown> | null;
     billingAddress?: Record<string, unknown> | null;
     notes?: string | null;
+    opticalProfile?: Record<string, unknown> | null;
     creditLimit: number;
     creditTerms?: string | null;
     creditDays?: number | null;

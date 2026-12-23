@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Loader2, Store, UtensilsCrossed } from 'lucide-react';
+import { Check, Eye, Loader2, Store, UtensilsCrossed } from 'lucide-react';
 import type { PosMode } from '@/lib/pos-roles';
 import { savePosMode } from '@/lib/pos-settings-service';
 import { saveUserToLocal } from '@/lib/permission-service';
@@ -63,7 +63,7 @@ export default function PosModePicker({ initialMode = 'retail', onSaved, compact
         <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <button
           type="button"
           onClick={() => setSelected('retail')}
@@ -100,6 +100,26 @@ export default function PosModePicker({ initialMode = 'retail', onSaved, compact
           <p className="text-xs text-gray-500 leading-relaxed">
             Waiters use the <strong>Order Pick</strong> app. Kitchen display + cashier on desktop. Create{' '}
             <strong>waiter</strong>, <strong>kitchen</strong>, and <strong>cashier</strong> users.
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelected('optical')}
+          className={`rounded-xl border p-4 text-left transition ${
+            selected === 'optical'
+              ? 'border-[#014582] bg-[#014582]/5 ring-1 ring-[#014582]/30'
+              : 'border-gray-200 hover:border-gray-300'
+          }`}
+        >
+          <div className="flex items-center gap-2 mb-2">
+            <Eye className="w-5 h-5 text-[#014582]" />
+            <span className="font-semibold text-gray-900">Optical / Eyewear</span>
+            {selected === 'optical' && <Check className="w-4 h-4 text-[#014582] ml-auto" />}
+          </div>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            Optical shop POS — customer prescriptions, frame glasses, contact lenses, SPH / CYL / AXIS.
+            Create <strong>cashier</strong> users for the register.
           </p>
         </button>
       </div>

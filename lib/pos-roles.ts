@@ -1,4 +1,4 @@
-export type PosMode = 'retail' | 'restaurant';
+export type PosMode = 'retail' | 'restaurant' | 'optical';
 
 export type PosRoleOption = {
   value: string;
@@ -22,10 +22,20 @@ export const RESTAURANT_POS_ROLES: PosRoleOption[] = [
   { value: 'admin', label: 'Admin', description: 'Full access including all locations' },
 ];
 
+export function normalizePosMode(posMode?: string | null): PosMode {
+  const value = String(posMode || '').toLowerCase();
+  if (value === 'restaurant') return 'restaurant';
+  if (value === 'optical') return 'optical';
+  return 'retail';
+}
+
 export function rolesForPosMode(posMode?: string | null): PosRoleOption[] {
-  return posMode === 'restaurant' ? RESTAURANT_POS_ROLES : RETAIL_POS_ROLES;
+  return normalizePosMode(posMode) === 'restaurant' ? RESTAURANT_POS_ROLES : RETAIL_POS_ROLES;
 }
 
 export function posModeLabel(posMode?: string | null): string {
-  return posMode === 'restaurant' ? 'Restaurant / Cafe' : 'Retail / Shop';
+  const mode = normalizePosMode(posMode);
+  if (mode === 'restaurant') return 'Restaurant / Cafe';
+  if (mode === 'optical') return 'Optical / Eyewear';
+  return 'Retail / Shop';
 }

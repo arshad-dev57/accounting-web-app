@@ -1,4 +1,4 @@
-import type { PosMode } from './pos-roles';
+import { normalizePosMode, type PosMode } from './pos-roles';
 import { browserCompanyAuthHeaders } from './company-api-headers';
 
 export type PosSettings = {
@@ -18,7 +18,7 @@ export async function fetchPosSettings(): Promise<PosSettings> {
   }
   const data = json.data || {};
   return {
-    posMode: data.posMode === 'restaurant' ? 'restaurant' : 'retail',
+    posMode: normalizePosMode(data.posMode),
     posModeConfigured: Boolean(data.posModeConfigured),
     companyName: String(data.companyName || ''),
   };
@@ -36,7 +36,7 @@ export async function savePosMode(posMode: PosMode): Promise<PosSettings> {
   }
   const data = json.data || {};
   return {
-    posMode: data.posMode === 'restaurant' ? 'restaurant' : 'retail',
+    posMode: normalizePosMode(data.posMode),
     posModeConfigured: Boolean(data.posModeConfigured),
     companyName: String(data.companyName || ''),
   };

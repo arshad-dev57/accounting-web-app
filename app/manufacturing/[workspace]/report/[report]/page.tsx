@@ -27,6 +27,8 @@ import { PDFService } from '@/lib/pdf-service';
 const inputCls =
   'w-full bg-white rounded-xl py-2 px-3 text-sm text-[#1A1A2E] border border-[#DDE4EE] focus:outline-none focus:ring-2 focus:ring-[#014582]/20 focus:border-[#014582]/50 transition-all';
 
+const JOB_COSTING_PAGE_SIZE = 25;
+
 const MONTH_OPTIONS = [
   { value: '1', label: 'Jan' },
   { value: '2', label: 'Feb' },
@@ -126,11 +128,14 @@ export default function MfgReportPage({
   const [error, setError] = useState('');
   const [hoursDialog, setHoursDialog] = useState<{ message: string; path: string } | null>(null);
   const [printing, setPrinting] = useState(false);
+  const [page, setPage] = useState(0);
+  const paginated = reportName === 'job-costing';
 
   useMfgPaneReady(paneKey, !loading && (Boolean(result) || Boolean(error)));
 
   const setFilter = (key: string, value: unknown) => {
     setFilterValues((prev) => ({ ...prev, [key]: value }));
+    setPage(0);
   };
 
   useEffect(() => {
@@ -156,16 +161,23 @@ export default function MfgReportPage({
     };
   }, []);
 
+  const reportParams = useCallback((extra: Record<string, string | number | undefined> = {}) => {
+    const params: Record<string, string | number | undefined> = { ...extra };
+    for (const [key, value] of Object.entries(filterValues)) {
+      if (value === undefined || value === null || value === '') continue;
+      if (typeof value === 'boolean') params[key] = value ? '1' : '0';
+      else params[key] = String(value);
+    }
+    return params;
+  }, [filterValues]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const params: Record<string, string | number | undefined> = {};
-      for (const [key, value] of Object.entries(filterValues)) {
-        if (value === undefined || value === null || value === '') continue;
-        if (typeof value === 'boolean') params[key] = value ? '1' : '0';
-        else params[key] = String(value);
-      }
+      const params = reportParams(
+        paginated ? { limit: JOB_COSTING_PAGE_SIZE, offset: page * JOB_COSTING_PAGE_SIZE } : {}
+      );
       const next = await mfgWorkspaceService.report(reportName, params);
       setResult(next);
       if (next.filterDefs?.length) setFilterDefs(next.filterDefs);
@@ -186,7 +198,11 @@ export default function MfgReportPage({
     } finally {
       setLoading(false);
     }
-  }, [reportName, filterValues]);
+  }, [reportName, reportParams, paginated, page]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [reportName]);
 
   // Reload when filters change, but wait a tick so rapid checkbox toggles coalesce.
   useEffect(() => {
@@ -196,15 +212,25 @@ export default function MfgReportPage({
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const download = () => {
+  const exportResult = async () => {
+    if (!paginated) return result;
+    return mfgWorkspaceService.report(reportName, reportParams({ export: 1 }));
+  };
+
+  const download = async () => {
     if (!result) return;
-    const blob = new Blob([toCsv(result)], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = csvName(result);
-    anchor.click();
-    URL.revokeObjectURL(url);
+    try {
+      const exportRows = (await exportResult()) || result;
+      const blob = new Blob([toCsv(exportRows)], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = csvName(exportRows);
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not download this report');
+    }
   };
 
   const printReport = async () => {
@@ -212,7 +238,8 @@ export default function MfgReportPage({
     setPrinting(true);
     setError('');
     try {
-      await PDFService.printManufacturingPdf(manufacturingReportSpec(result));
+      const exportRows = (await exportResult()) || result;
+      await PDFService.printManufacturingPdf(manufacturingReportSpec(exportRows));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not print this report');
     } finally {
@@ -360,7 +387,7 @@ export default function MfgReportPage({
             </button>
             <button
               type="button"
-              onClick={download}
+              onClick={() => void download()}
               className="flex items-center gap-2 rounded-xl bg-[#014582] px-3.5 py-2 text-[11px] font-bold text-white transition-all hover:bg-[#013a6b]"
             >
               <Download className="h-3.5 w-3.5" />
@@ -412,7 +439,15 @@ export default function MfgReportPage({
               {result.rows.map((row, index) => (
                 <HRTableRow key={index}>
                   {result.columns.map((column) => (
-                    <HRTableCell key={column.key}>{formatCell(row[column.key], column.type)}</HRTableCell>
+                    <HRTableCell key={column.key}>
+                      {column.key === 'sourceDocument' && row.sourcePath ? (
+                        <Link href={String(row.sourcePath)} className="font-semibold text-[#014582] underline">
+                          {formatCell(row[column.key], column.type)}
+                        </Link>
+                      ) : (
+                        formatCell(row[column.key], column.type)
+                      )}
+                    </HRTableCell>
                   ))}
                 </HRTableRow>
               ))}
@@ -420,6 +455,37 @@ export default function MfgReportPage({
           </div>
         )}
       </div>
+
+      {paginated && (result?.total ?? 0) > 0 ? (
+        <div className="mt-4 flex items-center justify-between">
+          <p className="text-xs text-[#52677E]">
+            Showing {(result?.offset ?? page * JOB_COSTING_PAGE_SIZE) + 1}–
+            {Math.min(result?.total ?? 0, (result?.offset ?? page * JOB_COSTING_PAGE_SIZE) + (result?.rows.length ?? 0))} of {result?.total ?? 0}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(0, current - 1))}
+              className={`rounded-xl border border-[#014582] px-3.5 py-2 text-[11px] font-bold text-[#014582] ${
+                page === 0 ? 'pointer-events-none opacity-40' : 'hover:bg-[#014582]/5'
+              }`}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((current) => current + 1)}
+              className={`rounded-xl border border-[#014582] px-3.5 py-2 text-[11px] font-bold text-[#014582] ${
+                (page + 1) * JOB_COSTING_PAGE_SIZE >= (result?.total ?? 0)
+                  ? 'pointer-events-none opacity-40'
+                  : 'hover:bg-[#014582]/5'
+              }`}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {hoursDialog ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

@@ -123,7 +123,7 @@ export default function PosDesktopDownloadPage() {
   return (
     <AuthSplitLayout
       title="Bisonstechs POS"
-      subtitle="Native desktop app for checkout, shifts, offline sales, and restaurant kitchen flows."
+      subtitle="Native desktop app for checkout, shifts, offline sales, restaurant kitchen, and optical prescriptions."
     >
       <div className="w-full max-w-lg mx-auto space-y-6">
         <Link
