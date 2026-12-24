@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Search, RefreshCw, Plus, Eye, X, Download, Edit3, Save, Loader2, Trash2, FileText, Banknote, Printer } from 'lucide-react';
+import { Search, RefreshCw, Plus, Eye, X, Download, Edit3, Save, Loader2, Trash2, FileText, Banknote, Printer, PenLine } from 'lucide-react';
 import { SalesInvoice, InvoiceStats } from '@/types/sales-invoice';
 import CreateInvoiceWizard from '@/components/sales-invoices/CreateInvoiceWizard';
 import CreatePaymentFromInvoiceModal from '@/components/sales/CreatePaymentFromInvoiceModal';
@@ -22,6 +22,7 @@ import {
 import { CustomerFilter, type CustomerFilterValue } from '@/components/common/CustomerFilter';
 import { SalesDocumentModal } from '@/components/sales-documents/SalesDocumentModal';
 import { mapInvoiceToDocument } from '@/lib/sales-document';
+import { useModulePageVisible } from '@/components/ModuleViewHost';
 
 const STATUS_COLORS: Record<string, string> = {
   'Draft': 'bg-orange-100 text-orange-700',
@@ -51,6 +52,7 @@ function SalesInvoicesPageInner({
 } = {}) {
   const router = useRouter();
   const routedSearch = useSearchParams().get('search') || '';
+  const isPageVisible = useModulePageVisible();
   const { formatAmount } = useCurrency();
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
   const [stats, setStats] = useState<InvoiceStats | null>(null);
@@ -90,6 +92,7 @@ function SalesInvoicesPageInner({
 
       const response = await fetch(`/api/sales-invoices?${params.toString()}`, {
         headers,
+        cache: 'no-store',
       });
       const result = await response.json();
 
@@ -106,9 +109,11 @@ function SalesInvoicesPageInner({
     }
   }, [statusFilter, searchTerm, customerFilter?.id, periodRange.fromDate, periodRange.toDate]);
 
+  // Keep-alive keeps this list mounted after Create Invoice — refetch when it is shown again.
   useEffect(() => {
-    fetchInvoices();
-  }, [fetchInvoices]);
+    if (!isPageVisible) return;
+    void fetchInvoices();
+  }, [fetchInvoices, isPageVisible]);
 
   const handleCreateSuccess = (created?: SalesInvoice) => {
     setShowCreateWizard(false);
@@ -297,7 +302,7 @@ function SalesInvoicesPageInner({
 
       {/* Search and Filters */}
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-6">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <div className="flex-1 relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
             <input
@@ -336,6 +341,13 @@ function SalesInvoicesPageInner({
             className="p-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
           >
             <RefreshCw size={18} className="text-gray-600" />
+          </button>
+          <button
+            onClick={() => router.push('/sales/invoices/create?source=manual')}
+            className="flex items-center gap-2 px-4 py-2 border border-[#014582] text-[#014582] rounded-lg hover:bg-[#014582]/5 transition-colors font-medium text-sm"
+          >
+            <PenLine size={18} />
+            Manual
           </button>
           <button
             onClick={() =>

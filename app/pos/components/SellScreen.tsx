@@ -731,6 +731,13 @@ export default function SellScreen({ shift }: { shift: any }) {
   const mains = rootCategories(categoryTree);
   const selectedSub = subcategories.find((c) => categoryIdOf(c) === selectedCategoryId) || null;
 
+  const openAllCategory = () => {
+    setActiveParent({ id: 'All', name: 'All' });
+    setSubcategories([]);
+    setSelectedCategoryId('All');
+    setQuery('');
+  };
+
   const openMainCategory = (cat: Category) => {
     const kids = categoryChildren(cat);
     setActiveParent(cat);
@@ -1423,10 +1430,18 @@ export default function SellScreen({ shift }: { shift: any }) {
                 <Loader2 className="w-8 h-8 animate-spin mx-auto mb-2 text-[#014582]" />
                 Loading categories...
               </div>
-            ) : mains.length === 0 ? (
-              <div className="text-center text-gray-600 py-12">No categories</div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-5 gap-3">
+                <button
+                  type="button"
+                  onClick={openAllCategory}
+                  className="aspect-square rounded-2xl border-2 border-gray-200 bg-white shadow-sm flex flex-col items-center justify-center gap-2 px-3 text-center hover:border-[#014582] hover:bg-sky-50 transition-colors"
+                >
+                  <LayoutGrid className="w-8 h-8 text-[#014582]" />
+                  <span className="text-sm sm:text-base font-bold text-gray-900 leading-tight">
+                    All
+                  </span>
+                </button>
                 {mains.map((cat) => {
                   const id = categoryIdOf(cat);
                   return (

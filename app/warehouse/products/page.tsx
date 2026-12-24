@@ -591,6 +591,18 @@ function ProductDetail({
                 <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Pricing</h4>
                 <DetailRow label="Cost Price" value={formatAmount(Number(product.costPrice || 0))} />
                 <DetailRow label="Selling Price" value={formatAmount(Number(product.sellingPrice || 0))} />
+                <DetailRow label="Retail Price" value={product.retailPrice ? formatAmount(Number(product.retailPrice)) : undefined} />
+                <DetailRow label="Wholesale Price" value={product.wholesalePrice ? formatAmount(Number(product.wholesalePrice)) : undefined} />
+                <DetailRow label="Min Wholesale Qty" value={product.minWholesaleQty ? String(product.minWholesaleQty) : undefined} />
+                <DetailRow label="MRP" value={product.mrp ? formatAmount(Number(product.mrp)) : undefined} />
+                <DetailRow
+                  label="Discount"
+                  value={
+                    product.discountValue
+                      ? `${product.discountType || 'Percentage'} ${product.discountValue}${String(product.discountType || '').toLowerCase() === 'amount' ? '' : '%'}`
+                      : undefined
+                  }
+                />
                 <DetailRow label="Landing Cost" value={product.landingCost ? formatAmount(Number(product.landingCost)) : undefined} />
                 <DetailRow label="Tax Rate" value={product.taxRate ? `${product.taxRate}%` : undefined} />
                 <DetailRow label="Tax Type" value={product.taxType} />
@@ -1385,6 +1397,12 @@ export function ProductForm({
     tags: Array.isArray(editingProduct?.tags) ? editingProduct!.tags!.join(', ') : (editingProduct?.tags ? String(editingProduct.tags) : ''),
     costPrice: editingProduct?.costPrice || '',
     sellingPrice: editingProduct?.sellingPrice || '',
+    retailPrice: editingProduct?.retailPrice ?? '',
+    wholesalePrice: editingProduct?.wholesalePrice ?? '',
+    mrp: editingProduct?.mrp ?? '',
+    discountType: editingProduct?.discountType || 'Percentage',
+    discountValue: editingProduct?.discountValue ?? '',
+    minWholesaleQty: editingProduct?.minWholesaleQty ?? '',
     landingCost: editingProduct?.landingCost || '',
     taxRate: editingProduct?.taxRate || '',
     taxType: editingProduct?.taxType || editingProduct?.taxTypeName || '',
@@ -1651,6 +1669,12 @@ export function ProductForm({
         description: 'description',
         costPrice: 'costPrice',
         sellingPrice: 'sellingPrice',
+        retailPrice: 'retailPrice',
+        wholesalePrice: 'wholesalePrice',
+        mrp: 'mrp',
+        discountType: 'discountType',
+        discountValue: 'discountValue',
+        minWholesaleQty: 'minWholesaleQty',
         minimumStock: 'minimumStock',
         maximumStock: 'maximumStock',
         category: 'categoryId',
@@ -1968,6 +1992,42 @@ export function ProductForm({
                   <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 text-gray-400" />
                   <input type="number" step="0.01" placeholder="0.00" value={formData.sellingPrice} onChange={(e) => handleInputChange('sellingPrice', e.target.value)} className="w-full pl-8 md:pl-9 pr-3 md:pr-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50" required />
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">Retail Price</label>
+                <div className="relative">
+                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 text-gray-400" />
+                  <input type="number" step="0.01" placeholder="0.00" value={formData.retailPrice} onChange={(e) => handleInputChange('retailPrice', e.target.value)} className="w-full pl-8 md:pl-9 pr-3 md:pr-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">Wholesale Price</label>
+                <div className="relative">
+                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 text-gray-400" />
+                  <input type="number" step="0.01" placeholder="0.00" value={formData.wholesalePrice} onChange={(e) => handleInputChange('wholesalePrice', e.target.value)} className="w-full pl-8 md:pl-9 pr-3 md:pr-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">Min Wholesale Qty</label>
+                <input type="number" step="any" placeholder="0" value={formData.minWholesaleQty} onChange={(e) => handleInputChange('minWholesaleQty', e.target.value)} className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50" />
+              </div>
+              <div>
+                <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">MRP</label>
+                <div className="relative">
+                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 text-gray-400" />
+                  <input type="number" step="0.01" placeholder="0.00" value={formData.mrp} onChange={(e) => handleInputChange('mrp', e.target.value)} className="w-full pl-8 md:pl-9 pr-3 md:pr-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">Discount Type</label>
+                <select value={formData.discountType} onChange={(e) => handleInputChange('discountType', e.target.value)} className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50">
+                  <option value="Percentage">Percentage</option>
+                  <option value="Amount">Amount</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">Discount</label>
+                <input type="number" step="0.01" placeholder="0.00" value={formData.discountValue} onChange={(e) => handleInputChange('discountValue', e.target.value)} className="w-full px-3 md:px-4 py-1.5 md:py-2.5 border border-gray-200 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-[#014582] focus:border-transparent outline-none bg-gray-50" />
               </div>
               <div>
                 <label className="block text-xs md:text-sm font-semibold text-gray-700 mb-1.5">Landing Cost</label>

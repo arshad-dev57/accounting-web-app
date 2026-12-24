@@ -18,6 +18,14 @@ export interface Product {
   fifoStockValue?: number;
   stockValueCurrency?: string | null;
   sellingPrice: number;
+  retailPrice?: number;
+  wholesalePrice?: number;
+  mrp?: number;
+  discountType?: string;
+  discountValue?: number;
+  minWholesaleQty?: number;
+  discountOnMrpSp?: number;
+  discountOnMrpWp?: number;
   currentStock: number;
   companyStock?: number;
   reservedStock?: number;

@@ -13,7 +13,8 @@ export type SettingsNavItem = {
     | 'backup'
     | 'pdf'
     | 'quotation'
-    | 'themes';
+    | 'themes'
+    | 'stock';
 };
 
 export const SETTINGS_NAV: SettingsNavItem[] = [
@@ -23,6 +24,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   { href: '/settings/currency', label: 'Currency', iconKey: 'currency' },
   { href: '/settings/reports-layout', label: 'Reports Layout', iconKey: 'pdf' },
   { href: '/settings/units', label: 'Units', iconKey: 'units' },
+  { href: '/settings/stock', label: 'Stock', iconKey: 'stock' },
   { href: '/settings/sales-agents', label: 'Sales Agents', iconKey: 'agents' },
   { href: '/settings/categories', label: 'Categories', iconKey: 'categories' },
   { href: '/settings/brands', label: 'Brands', iconKey: 'brands' },

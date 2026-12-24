@@ -6,7 +6,7 @@ import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { 
   ArrowLeft, Search, Package, Truck, Receipt, PenLine, User, FileText,
-  CheckCircle, Loader2, X, ChevronLeft, ChevronRight, AlertCircle
+  CheckCircle, Loader2, X, ChevronLeft, ChevronRight, AlertCircle, Plus, ChevronDown
 } from 'lucide-react';
 import { SalesNumberInput } from '@/components/sales/sales-number-input';
 import { useCurrency } from '@/lib/currency-context';
@@ -15,6 +15,10 @@ import { INSTALLMENT_FREQUENCIES } from '@/lib/business-options';
 import { browserCompanyAuthHeaders } from '@/lib/company-api-headers';
 import { ProductPicker, type PickedProduct } from '@/manufacturing/_components/ProductPicker';
 import { customerService } from '@/api/customer/route';
+import { CustomerFormModal } from '@/components/customers/CustomerFormModal';
+import { CustomerPickerModal } from '@/components/customers/CustomerPickerModal';
+import { QuickAddProductModal } from '@/components/products/QuickAddProductModal';
+import { getProductId, type Product } from '@/api/product/route';
 import {
   PAYMENT_TERM_OPTIONS,
   SHIPPING_METHODS,
@@ -135,6 +139,7 @@ function CreateInvoicePageInner() {
   // Tab: orders vs deliveries vs manual
   const [sourceTab, setSourceTab] = useState<'orders' | 'deliveries' | 'manual'>(initialTab);
   const isManual = sourceTab === 'manual';
+  const hideSourcePicker = routedSource === 'manual';
   const [sourcePrefillDone, setSourcePrefillDone] = useState(false);
 
   // Sources list state
@@ -153,10 +158,10 @@ function CreateInvoicePageInner() {
 
   // Manual customer + product picker
   const [manualCustomer, setManualCustomer] = useState<ManualCustomer | null>(null);
-  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
-  const [customerSearch, setCustomerSearch] = useState('');
-  const [customerResults, setCustomerResults] = useState<any[]>([]);
-  const [customerLoading, setCustomerLoading] = useState(false);
+  const [showCustomerPicker, setShowCustomerPicker] = useState(false);
+  const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
+  const [savingCustomer, setSavingCustomer] = useState(false);
+  const [showAddProductModal, setShowAddProductModal] = useState(false);
 
   // Invoice header form fields
   const [paymentTerms, setPaymentTerms] = useState('Net 30');
@@ -261,36 +266,20 @@ function CreateInvoicePageInner() {
     setCurrentPage(1);
   };
 
-  useEffect(() => {
-    if (!customerPickerOpen) return;
-    const t = setTimeout(async () => {
-      setCustomerLoading(true);
-      try {
-        if (customerSearch.trim().length >= 2) {
-          const list = await customerService.searchCustomers(customerSearch.trim(), 20);
-          setCustomerResults(Array.isArray(list) ? list : []);
-        } else {
-          const res = await customerService.getCustomers({ page: 1, limit: 20 });
-          setCustomerResults(res.data || res || []);
-        }
-      } catch {
-        setCustomerResults([]);
-      } finally {
-        setCustomerLoading(false);
-      }
-    }, 250);
-    return () => clearTimeout(t);
-  }, [customerSearch, customerPickerOpen]);
-
   const selectManualCustomer = (c: any) => {
+    if (!c) {
+      setManualCustomer(null);
+      return;
+    }
     // Only real address fields — never preferences / CRM metadata JSON
     const addr =
       formatAddressText(c.billingAddress) ||
       formatAddressText(c.address) ||
       '';
     const ship = formatAddressText(c.shippingAddress) || addr;
+    const id = String(c.id || c._id || '');
     setManualCustomer({
-      id: c.id,
+      id,
       name: c.name,
       email: c.email,
       phone: c.phone,
@@ -299,7 +288,6 @@ function CreateInvoicePageInner() {
     });
     setBillingAddress(addr);
     setShippingAddress(ship);
-    setCustomerPickerOpen(false);
   };
 
   const addManualProducts = (products: PickedProduct[]) => {
@@ -325,6 +313,22 @@ function CreateInvoicePageInner() {
       }
       return next;
     });
+  };
+
+  const addCreatedProductToInvoice = (product: Product) => {
+    const id = getProductId(product);
+    if (!id) return;
+    addManualProducts([
+      {
+        id,
+        name: product.name,
+        sku: product.sku,
+        currentStock: Number(product.currentStock || 0),
+        sellingPrice: Number(product.sellingPrice || 0),
+        costPrice: Number(product.costPrice || 0),
+      },
+    ]);
+    setShowAddProductModal(false);
   };
 
   const buildLineDraftsForDoc = (doc: SourceDocument): LineDraft[] =>
@@ -634,6 +638,23 @@ function CreateInvoicePageInner() {
       const result = await response.json();
 
       if (result.success) {
+        setSelectedDocs([]);
+        setLineDrafts([]);
+        setManualCustomer(null);
+        setNotes('');
+        setReferenceNo('');
+        setShippingMethod('');
+        setDeliveryTerms('');
+        setBillingAddress('');
+        setShippingAddress('');
+        setTermsConditions('');
+        setInternalNotes('');
+        setShippingCharges('');
+        setOtherCharges('');
+        setRoundOff('');
+        setIsInstallmentSale(false);
+        setDownPaymentAmount('');
+        setFormError('');
         router.push('/sales/invoices');
       } else {
         setFormError(result.message || 'Failed to create sales invoice');
@@ -661,7 +682,9 @@ function CreateInvoicePageInner() {
             <Receipt className="w-7 h-7 text-[#014582]" /> Create Sales Invoice
           </h1>
           <p className="text-xs text-gray-500 mt-1">
-            Create from sales orders, deliveries, or manually — with shipping, charges and terms like purchase invoices.
+            {hideSourcePicker
+              ? 'Choose a customer, add products, then set shipping, charges and terms.'
+              : 'Create from sales orders, deliveries, or manually — with shipping, charges and terms like purchase invoices.'}
           </p>
         </div>
 
@@ -675,6 +698,7 @@ function CreateInvoicePageInner() {
       )}
 
       {/* ── STEP 1: SOURCE DOCUMENTS SELECTION (ORDERS / DELIVERIES / MANUAL) ─────────── */}
+      {!hideSourcePicker && (
       <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           {/* Source Selector Tabs */}
@@ -739,31 +763,9 @@ function CreateInvoicePageInner() {
         </div>
 
         {isManual && (
-          <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-                  <User className="w-4 h-4 text-[#014582]" /> Customer
-                </p>
-                {manualCustomer ? (
-                  <p className="text-sm text-gray-700 mt-1">
-                    <strong>{manualCustomer.name}</strong>
-                    {manualCustomer.phone ? ` · ${manualCustomer.phone}` : ''}
-                    {manualCustomer.email ? ` · ${manualCustomer.email}` : ''}
-                  </p>
-                ) : (
-                  <p className="text-xs text-gray-500 mt-1">Select a customer to bill manually (no order/delivery required).</p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setCustomerPickerOpen(true)}
-                className="px-4 py-2 rounded-lg bg-[#014582] text-white text-sm font-semibold"
-              >
-                {manualCustomer ? 'Change customer' : 'Select customer'}
-              </button>
-            </div>
-          </div>
+          <p className="text-xs text-gray-500">
+            No sales order or delivery is required. Choose a customer on the invoice form, or add a new one.
+          </p>
         )}
 
         {/* Source Documents Table */}
@@ -888,9 +890,10 @@ function CreateInvoicePageInner() {
           </div>
         )}
       </section>
+      )}
 
       {/* ── STEP 2: SELECTED DOCUMENTS SUMMARY & INVOICE ITEMS FORM ────────── */}
-      {(selectedDocs.length > 0 || (isManual && manualCustomer)) && (
+      {(selectedDocs.length > 0 || isManual) && (
         <form onSubmit={handleSubmitInvoice} className="space-y-6">
           {/* Selected Docs Banner */}
           {!isManual ? (
@@ -923,13 +926,53 @@ function CreateInvoicePageInner() {
             </button>
           </div>
           ) : (
-          <div className="bg-[#014582]/10 border border-[#014582]/30 rounded-xl p-4">
+          <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
             <div className="flex items-center gap-2">
-              <CheckCircle className="w-5 h-5 text-[#014582]" />
-              <h3 className="font-bold text-gray-900">
-                Manual invoice for <span className="text-[#014582]">{manualCustomer?.name}</span>
-              </h3>
+              <User className="w-5 h-5 text-[#014582]" />
+              <h3 className="font-bold text-gray-900">Customer</h3>
             </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCustomerPicker(true)}
+                className="flex-1 flex items-center gap-2 px-3 py-2.5 border border-gray-300 rounded-lg text-sm bg-white hover:border-[#014582] hover:bg-blue-50 transition-all text-left focus:outline-none focus:ring-2 focus:ring-[#014582]"
+              >
+                <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                <span className={`flex-1 truncate ${manualCustomer ? 'text-gray-900 font-medium' : 'text-gray-400'}`}>
+                  {manualCustomer
+                    ? `${manualCustomer.name}${manualCustomer.phone ? ` · ${manualCustomer.phone}` : ''}`
+                    : 'Search and select customer…'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
+              </button>
+              {manualCustomer && (
+                <button
+                  type="button"
+                  onClick={() => setManualCustomer(null)}
+                  className="inline-flex items-center justify-center px-3 py-2.5 border border-gray-200 rounded-lg text-gray-400 hover:text-red-500 hover:border-red-200 hover:bg-red-50 transition-colors"
+                  title="Clear customer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAddCustomerModal(true)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-[#014582]/30 bg-[#014582]/5 text-[#014582] rounded-lg text-sm font-semibold hover:bg-[#014582] hover:text-white transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                Add customer
+              </button>
+            </div>
+            {manualCustomer ? (
+              <p className="text-xs text-gray-600">
+                Billing <strong>{manualCustomer.name}</strong>
+                {manualCustomer.phone ? ` · ${manualCustomer.phone}` : ''}
+                {manualCustomer.email ? ` · ${manualCustomer.email}` : ''}
+              </p>
+            ) : (
+              <p className="text-xs text-gray-500">Select a customer before saving the invoice.</p>
+            )}
           </div>
           )}
 
@@ -941,15 +984,25 @@ function CreateInvoicePageInner() {
               </h3>
               <div className="flex items-center gap-2 flex-wrap">
                 {isManual && (
-                  <div className="min-w-[220px] max-w-sm">
-                    <ProductPicker
-                      selected={[]}
-                      onChange={addManualProducts}
-                      multiple
-                      placeholder="Add products…"
-                      allLocations
-                    />
-                  </div>
+                  <>
+                    <div className="min-w-[220px] max-w-sm">
+                      <ProductPicker
+                        selected={[]}
+                        onChange={addManualProducts}
+                        multiple
+                        placeholder="Add products…"
+                        allLocations
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddProductModal(true)}
+                      className="flex items-center gap-1.5 px-3 py-2 border border-[#014582] text-[#014582] rounded-lg text-sm font-semibold hover:bg-[#014582]/5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add product
+                    </button>
+                  </>
                 )}
                 <span className="text-xs font-semibold text-sky-800 bg-sky-50 px-3 py-1 rounded-full border border-sky-100">
                   {activeItems.length} line item(s) selected
@@ -1369,52 +1422,37 @@ function CreateInvoicePageInner() {
         </form>
       )}
 
-      {customerPickerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="flex items-center justify-between px-5 py-4 border-b bg-gray-50">
-              <h3 className="font-bold text-gray-800 flex items-center gap-2">
-                <User className="w-5 h-5 text-[#014582]" /> Select Customer
-              </h3>
-              <button type="button" onClick={() => setCustomerPickerOpen(false)} className="p-2 hover:bg-gray-200 rounded-lg">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 border-b">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input
-                  autoFocus
-                  value={customerSearch}
-                  onChange={(e) => setCustomerSearch(e.target.value)}
-                  placeholder="Search customers…"
-                  className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#014582] focus:outline-none"
-                />
-              </div>
-            </div>
-            <div className="overflow-y-auto flex-1 p-2">
-              {customerLoading ? (
-                <div className="py-10 text-center text-sm text-gray-500">Loading…</div>
-              ) : customerResults.length === 0 ? (
-                <div className="py-10 text-center text-sm text-gray-400">No customers found</div>
-              ) : (
-                customerResults.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => selectManualCustomer(c)}
-                    className="w-full text-left px-4 py-3 rounded-lg hover:bg-sky-50 border-b border-gray-50"
-                  >
-                    <p className="font-semibold text-gray-900 text-sm">{c.name}</p>
-                    <p className="text-xs text-gray-500">
-                      {[c.phone, c.email].filter(Boolean).join(' · ') || 'No contact'}
-                    </p>
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+      <CustomerPickerModal
+        isOpen={showCustomerPicker}
+        onClose={() => setShowCustomerPicker(false)}
+        onSelect={selectManualCustomer}
+        selectedId={manualCustomer?.id}
+      />
+
+      {showAddCustomerModal && (
+        <CustomerFormModal
+          saving={savingCustomer}
+          onCancel={() => setShowAddCustomerModal(false)}
+          onSave={async (data) => {
+            setSavingCustomer(true);
+            try {
+              const created = await customerService.createCustomer(data);
+              setShowAddCustomerModal(false);
+              selectManualCustomer(created);
+            } catch (err: any) {
+              alert(err?.message || 'Failed to create customer');
+            } finally {
+              setSavingCustomer(false);
+            }
+          }}
+        />
+      )}
+
+      {showAddProductModal && (
+        <QuickAddProductModal
+          onCancel={() => setShowAddProductModal(false)}
+          onCreated={addCreatedProductToInvoice}
+        />
       )}
     </div>
   );

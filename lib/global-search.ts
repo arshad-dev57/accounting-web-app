@@ -315,6 +315,7 @@ export const GLOBAL_SEARCH_PAGES: GlobalSearchPage[] = [
   // ============================ Settings ============================
   { path: '/settings/invoice-numbers', label: 'Document Numbering', group: 'settings', module: 'settings', keywords: ['invoice numbers', 'prefix', 'series', 'document numbering'] },
   { path: '/settings/company-info', label: 'Company Info', group: 'settings', module: 'settings', keywords: ['company preferences', 'company profile'] },
+  { path: '/settings/stock', label: 'Stock Settings', group: 'settings', module: 'settings', keywords: ['negative stock', 'allow negative', 'inventory settings'] },
   { path: '/settings/backup-restore', label: 'Backup & Restore', group: 'settings', module: 'settings', keywords: ['backup', 'restore', 'export data', 'zip'] },
 ];
 
